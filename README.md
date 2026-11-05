@@ -134,6 +134,27 @@ php craft typesense-sync/setup
 any analytics rules, and indexes every declared element. It is safe to run again. Run it on each
 environment after deploying a config change, or run `collections/apply` and `sync` yourself.
 
+#### On every deploy
+
+Nothing happens on `craft up`: the plugin never writes to Typesense from a migration, because `up`
+also runs on every developer's machine and in CI, which may share a cluster. Add one line to your
+deploy script, after `craft up`:
+
+```bash
+php craft up
+php craft typesense-sync/collections/apply
+```
+
+`collections/apply` creates or alters each collection in place, then pushes its rule, synonym and
+stopwords sets, its presets and the analytics rules (declared and insights). It changes only what
+differs, so a deploy with no config change sends nothing. It never reindexes; it says when a
+`sync` is needed. If Typesense cannot be reached it exits `1`, so your deploy script decides
+whether that fails the deploy: leave it to fail, or append `|| true` to let the deploy go on and
+apply later.
+
+If an insights rule goes missing anyway (deleted in the Typesense dashboard, say), the daily
+`insights/update` creates it again before it reads the counts. It never changes a rule that exists.
+
 ### 4. Search
 
 ```twig
@@ -550,7 +571,7 @@ Sync** permission (`utility:typesense-sync`).
 | `typesense-sync/sync/element <id> [--site=h]` | Sync one element now |
 | `typesense-sync/sync/flush <collection> [--confirm=h]` | Delete every document, keeping the collection |
 | `typesense-sync/collections/status` | Each collection's difference from its formatters |
-| `typesense-sync/collections/apply [--collection=h] [--dry-run]` | Create or alter in place |
+| `typesense-sync/collections/apply [--collection=h] [--dry-run]` | Create or alter in place, then push sets, presets and analytics rules; the deploy step |
 | `typesense-sync/collections/recreate --collection=h [--confirm=h]` | Rebuild beside the live version, then swap |
 | `typesense-sync/analytics/status\|apply\|report\|create-events-key\|remove` | See [Analytics](#analytics); `--dry-run`, `--limit` |
 | `typesense-sync/rules/export <collection> [--file=path]` | Write a collection's rules and synonyms as JSON |

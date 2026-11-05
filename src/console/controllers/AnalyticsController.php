@@ -94,8 +94,8 @@ class AnalyticsController extends Controller
     /**
      * Create or update the declared analytics rules and their destination collections.
      *
-     * Changes only what differs, so it is safe to run on every deploy. Run collections/apply
-     * first: a counter needs its field in the live collection.
+     * Changes only what differs. `collections/apply` does this too, after the collections; run
+     * that first when calling this alone, since a counter needs its field in the live collection.
      */
     public function actionApply(): int
     {

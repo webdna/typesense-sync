@@ -199,6 +199,11 @@ docker compose run --rm php composer validate --strict --no-plugins
 - **`typesense-php` 6's presets API**: `$client->presets->retrieve()` (`{presets: [{name, value}]}`),
   `upsert($name, ['value' => …])`, `$client->presets[$name]->retrieve()` / `->delete()`; a missing
   preset is a 404 "Not found.".
+- **An analytics rule needs both its collections to exist first** (30.0, probed 5 Nov 2026): a PUT
+  naming a searched collection that does not exist is refused ("Collection <name> does not exist"),
+  and one whose destination does not exist is refused ("Destination collection does not exist").
+  So the destination is always created before its rule, and a rule waits for its collection to be
+  live (`Analytics::apply()` reports it `blocked`; `ensureInsights()` skips it quietly).
 
 ### Tooling
 

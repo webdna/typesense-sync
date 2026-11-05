@@ -53,6 +53,10 @@ class InsightsController extends Controller
         $ok = true;
 
         foreach ($insights->update($handle) as $result) {
+            if ($result['repaired'] !== []) {
+                $this->stdout("{$result['collection']}: " . Craft::t('typesense-sync', 'created the missing {names}.', ['names' => implode(', ', $result['repaired'])]) . "\n", Console::FG_YELLOW);
+            }
+
             if ($result['error'] !== null) {
                 $this->stderr("{$result['collection']}: " . Craft::t('typesense-sync', 'Nothing was updated: {error}', ['error' => $result['error']]) . "\n", Console::FG_RED);
                 $ok = false;

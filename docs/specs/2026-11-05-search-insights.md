@@ -740,9 +740,39 @@ in flight at once.
       column), first update not a starting point (3 failures), previous day taken as `<=` today
       (1 failure). 7 new strings. B5 #1 green on 8.2 + 8.4: 315 unit + 200 integration; #2 no
       output; #3 valid.
-- [ ] **3.3 Self-repair and the deploy step** - `Insights::update()` (create missing insights rules
+- [x] **3.3 Self-repair and the deploy step** - `Insights::update()` (create missing insights rules
       before reading; never change one), README deploy-step section
       Rules: BR-24, BR-25 · Verify: B5 #1, TS-10, TN-19, TN-21
+      *As built (5 Nov 2026):* **BR-24 is now true, not reworded:** `collections/apply` ends with an
+      "Analytics" step, after every collection's apply, sets and presets (so a counter's field is
+      live), whenever `isEnabled() || hasRetired()`, through the shared `Controller::applyRules()`
+      (new `$collection` and `$heading` arguments; the heading prints only over a line). With
+      `--collection` it applies only that collection's rules and retirements
+      (`Analytics::apply(dryRun, ?collection)`); `--dry-run` reaches it. A blocked counter or a
+      server error fails the run (exit 1) as in setup. **BR-25:** `Analytics::ensureInsights(handle)`
+      creates each missing destination, then each missing rule, and never touches one that exists
+      (`ObjectAlreadyExists` on a racing destination is the outcome wanted). **Probed 30.0 (profile
+      Traps): a rule is refused when its searched collection or its destination does not exist**, so
+      while the collection is not live the lists are made and the rules wait - nothing can be
+      searched yet. `Insights::update()` calls it first inside the per-collection try, so a repair
+      that fails is that collection's `error` and nothing is written (TN-14 as before); analytics
+      switched off means no insights rules, so nothing is repaired. Each result gains `repaired`
+      (server names created, each list before its rule); the command prints "created the missing
+      …" before the outcome line. The 3.2 note's "a list not made yet reads as empty" now holds
+      only until the first update makes it. **TS-10 step 1 / TN-19:** the test app is a web app, so
+      the `up` route cannot run in-process; the test runs what `up` runs for this plugin - the 1.2
+      migrations from a 1.1.0 state and `applyExternalChanges()` - asserts no handler on
+      `UpController`'s actions, and finds no rule and no new collection; then `collections/apply
+      --dry-run` sends nothing and `collections/apply` creates both rules. README: "On every deploy"
+      under Set up (the `up` line, why nothing hooks it, exit 1 and `|| true`, the self-repair), the
+      console table row; `analytics/apply`'s help says collections/apply does it too. 1 new string.
+      Tests: integration `InsightsTest` +4 (TS-10 step 1 + TN-19 + BR-24; TS-10 steps 2-3 + TN-21 via
+      the command; BR-25 skipped with analytics off; the `--collection` filter) and the missing-list
+      test now asserts the lists are made and no rule; `AnalyticsTest` gains
+      `applyCollectionsOnly()` for the three tests that need a live collection with no rules yet.
+      **Mutation-checked:** without the "exists, leave it" guard TS-10 step 3 fails; without the
+      apply step TS-10 step 1 fails. B5 #1 green on 8.2 + 8.4: 315 unit + 204 integration; #2 no
+      output; #3 valid.
 - [ ] **4.1 Permission** - `TypesenseSync.php` (`PERMISSION_INSIGHTS`, nav for either permission),
       `src/web/SectionController.php` (per-controller permission, not one for all)
       Rules: BR-20 · Verify: B5 #1, TS-7, TN-11, regression row 5

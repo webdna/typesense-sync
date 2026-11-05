@@ -167,15 +167,26 @@ abstract class Controller extends CraftController
     /**
      * Apply the declared analytics rules, printing one line per rule. False when any rule is
      * blocked or the server fails, which is a failed run.
+     *
+     * @param string|null $collection Only this collection's rules; every rule when null.
+     * @param string|null $heading Printed first, and only when there is a line to print under it.
      */
-    protected function applyRules(bool $dryRun = false): bool
+    protected function applyRules(bool $dryRun = false, ?string $collection = null, ?string $heading = null): bool
     {
         try {
-            $results = self::plugin()->analytics->apply($dryRun);
+            $results = self::plugin()->analytics->apply($dryRun, $collection);
         } catch (SyncException $e) {
+            if ($heading !== null) {
+                $this->stdout($heading . "\n", Console::BOLD);
+            }
+
             $this->stderr('  ' . $e->getMessage() . "\n", Console::FG_RED);
 
             return false;
+        }
+
+        if ($heading !== null && $results !== []) {
+            $this->stdout($heading . "\n", Console::BOLD);
         }
 
         $ok = true;

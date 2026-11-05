@@ -6,6 +6,7 @@ use Craft;
 use craft\base\Component;
 use Throwable;
 use Typesense\Client as TypesenseClient;
+use Typesense\Exceptions\ObjectAlreadyExists;
 use Typesense\Exceptions\ObjectNotFound;
 use webdna\typesensesync\errors\SyncException;
 use webdna\typesensesync\models\AnalyticsRule;
@@ -149,16 +150,21 @@ class Analytics extends Component
      * A counter needs its collection live with the counter field in it (collections apply adds
      * the field), so until then it is `blocked` and nothing is sent for it.
      *
+     * @param string|null $collection Only this collection's rules (a collection handle); every rule when null.
      * @return list<array{handle: string, name: string, action: string, message: string}>
      * @throws SyncException when the server cannot be asked or refuses a write.
      */
-    public function apply(bool $dryRun = false): array
+    public function apply(bool $dryRun = false, ?string $collection = null): array
     {
         $client = $this->client();
         $live = $this->liveRules();
         $results = [];
 
         foreach ($this->payloads() as $handle => [$rule, $payload]) {
+            if ($collection !== null && $rule->collection !== $collection) {
+                continue;
+            }
+
             $name = $payload['name'];
             $blocked = $this->blockedBecause($rule);
 
@@ -213,6 +219,10 @@ class Analytics extends Component
 
         // TN-6: insights switched off. The rule goes; its destination, the history, stays.
         foreach ($this->retiredFrom($live) as $name => $handle) {
+            if ($collection !== null && !str_starts_with($handle, $collection . '.')) {
+                continue;
+            }
+
             if (!$dryRun) {
                 try {
                     $client->analytics->rules()[$name]->delete();
@@ -232,6 +242,70 @@ class Analytics extends Component
         }
 
         return $results;
+    }
+
+    /**
+     * Create whichever of a collection's insights rules, or their destinations, is missing on the
+     * server (BR-25), so the daily update never stops for want of one. A rule or destination that
+     * exists is never changed, whatever it says: apply is where the config is enforced. A rule
+     * whose searched collection is not live yet is left for later, since Typesense refuses it
+     * (probed 30.0) and nothing can be searched anyway; its destination is still made. Nothing
+     * while analytics is switched off or the collection's insights are off.
+     *
+     * @param string $collection A collection handle.
+     * @return string[] The server names created, each destination before its rule.
+     * @throws SyncException when the server cannot be asked or refuses a write.
+     */
+    public function ensureInsights(string $collection): array
+    {
+        $settings = $this->settings();
+        $config = $settings->getCollectionConfig($collection);
+        $rules = $settings->getInsightsRules($collection);
+
+        if ($rules === [] || $config === null || !$config->hasName()) {
+            return [];
+        }
+
+        $client = $this->client();
+        $live = $this->liveRules();
+        $searchable = null;
+        $created = [];
+
+        foreach ($rules as $rule) {
+            $payload = $rule->getPayload($config->getName());
+            $destination = $payload['params']['destination_collection'];
+
+            if (!$this->collectionExists($destination)) {
+                try {
+                    $client->collections->create(['name' => $destination, 'fields' => self::DESTINATION_FIELDS]);
+                    $created[] = $destination;
+                } catch (ObjectAlreadyExists) {
+                    // Made by another run between the read and the write: the outcome wanted.
+                } catch (Throwable $e) {
+                    throw $this->failure(Craft::t('typesense-sync', 'Could not create the analytics collection "{name}"', ['name' => $destination]), $e);
+                }
+            }
+
+            if (isset($live[$payload['name']])) {
+                continue;
+            }
+
+            $searchable ??= $this->collectionExists($payload['collection']);
+
+            if (!$searchable) {
+                continue;
+            }
+
+            try {
+                $client->analytics->rules()[$payload['name']]->update($payload);
+            } catch (Throwable $e) {
+                throw $this->failure(Craft::t('typesense-sync', 'Could not write analytics rule "{name}"', ['name' => $payload['name']]), $e);
+            }
+
+            $created[] = $payload['name'];
+        }
+
+        return $created;
     }
 
     /**

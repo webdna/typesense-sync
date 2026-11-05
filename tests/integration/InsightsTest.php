@@ -5,6 +5,7 @@ namespace webdna\typesensesync\tests\integration;
 use Codeception\Stub;
 use Codeception\Test\Unit;
 use Craft;
+use craft\console\controllers\UpController;
 use craft\db\Query;
 use craft\db\Table;
 use craft\elements\Entry;
@@ -22,13 +23,18 @@ use Typesense\Client as TypesenseClient;
 use webdna\typesensesync\console\Controller;
 use webdna\typesensesync\errors\SyncException;
 use webdna\typesensesync\jobs\UpdateInsights;
+use webdna\typesensesync\migrations\m261105_000000_insights;
+use webdna\typesensesync\migrations\m261105_000001_insights_updates;
 use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\records\InsightsUpdateRecord;
 use webdna\typesensesync\records\SearchCountRecord;
+use webdna\typesensesync\records\StopwordRecord;
 use webdna\typesensesync\services\Insights;
 use webdna\typesensesync\tests\fixtures\formatters\DocumentFormatter;
 use webdna\typesensesync\tests\Support\TestCollections;
 use webdna\typesensesync\TypesenseSync;
+use yii\base\Controller as YiiController;
+use yii\base\Event;
 use yii\console\ExitCode;
 
 /**
@@ -87,7 +93,7 @@ class InsightsTest extends Unit
         // Step 2: day D, the first ever - all history is a starting point (BR-15).
         $this->setList('popular', ['garden' => 30, 'harbour' => 10]);
         $this->setList('nohits', ['nursing hom' => 41]);
-        $this->assertSame([['collection' => 'content', 'day' => self::D, 'first' => true, 'popular' => 2, 'nohits' => 1, 'error' => null]], $this->update(0));
+        $this->assertSame([['collection' => 'content', 'day' => self::D, 'first' => true, 'popular' => 2, 'nohits' => 1, 'repaired' => [], 'error' => null]], $this->update(0));
         $this->assertSame(['garden' => [30, 0], 'harbour' => [10, 0]], $this->rows('popular', 0));
         $this->assertSame(['nursing hom' => [41, 0]], $this->rows('nohits', 0));
         $this->assertNotNull($this->insights()->lastUpdated('content'));
@@ -239,9 +245,13 @@ class InsightsTest extends Unit
         $this->assertArrayNotHasKey('search 251', $this->rows('popular', 1), 'the most searched are the ones kept');
     }
 
-    public function testAListNotMadeYetReadsAsNoSearches(): void
+    public function testAListNotMadeYetIsMadeAndReadsAsNoSearches(): void
     {
-        $this->assertSame([['collection' => 'content', 'day' => self::D, 'first' => true, 'popular' => 0, 'nohits' => 0, 'error' => null]], $this->update(0));
+        // BR-25 with the collection not live: the lists are made, the rules wait for it.
+        $lists = [$this->prefix . 'content_insights_popular', $this->prefix . 'content_insights_nohits'];
+        $this->assertSame([['collection' => 'content', 'day' => self::D, 'first' => true, 'popular' => 0, 'nohits' => 0, 'repaired' => $lists, 'error' => null]], $this->update(0));
+        $this->assertSame([], $this->liveRules());
+        $this->assertSame([], $this->update(1)[0]['repaired']);
     }
 
     public function testAnUnreachableServerWritesNothingAndKeepsTheFiguresItHad(): void
@@ -325,7 +335,134 @@ class InsightsTest extends Unit
         $this->assertSame([5], array_map('intval', (new Query())->select('total')->from(SearchCountRecord::TABLE)->column()));
     }
 
+    // TS-10 ---------------------------------------------------------------------------------------
+
+    public function testUpWritesNothingAndCollectionsApplyIsTheDeployStep(): void
+    {
+        // TS-10 step 1, TN-19 (BR-24): the collection is live, insights are declared, no rule exists.
+        $section = $this->createSection();
+        $this->useSettings($this->settings(insights: false, section: $section));
+        $apply = $this->command('collections/apply');
+        $this->assertSame(ExitCode::OK, $apply['exit'], $apply['err']);
+        $this->useSettings($this->settings(section: $section));
+        $collections = $this->liveCollections();
+
+        // What `craft up` runs for this plugin: its pending migrations (here the upgrade from 1.1.0)
+        // and project config. The test app is a web app, so the `up` route itself cannot be run;
+        // a handler on its actions is the only other way in, and there is none.
+        $db = Craft::$app->getDb();
+        $db->createCommand()->dropTable(SearchCountRecord::TABLE)->execute();
+        $db->createCommand()->dropTable(StopwordRecord::TABLE)->execute();
+        $db->createCommand()->dropTable(InsightsUpdateRecord::TABLE)->execute();
+        $this->assertTrue((new m261105_000000_insights())->safeUp());
+        $this->assertTrue((new m261105_000001_insights_updates())->safeUp());
+        Craft::$app->getProjectConfig()->applyExternalChanges();
+
+        foreach ([YiiController::EVENT_BEFORE_ACTION, YiiController::EVENT_AFTER_ACTION] as $event) {
+            $this->assertFalse(Event::hasHandlers(UpController::class, $event), "a handler on up's $event");
+        }
+
+        $this->assertSame([], $this->liveRules(), 'craft up wrote an analytics rule');
+        $this->assertSame($collections, $this->liveCollections(), 'craft up made a collection');
+
+        $dry = $this->command('collections/apply', ['dryRun' => true]);
+        $this->assertSame(ExitCode::OK, $dry['exit'], $dry['err']);
+        $this->assertStringContainsString('Would create ' . $this->prefix . 'content_insights_popular', $dry['out']);
+        $this->assertSame([], $this->liveRules());
+
+        $run = $this->command('collections/apply');
+        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
+        $this->assertStringContainsString("Analytics\n", $run['out']);
+        $this->assertSame([$this->prefix . 'content_insights_nohits', $this->prefix . 'content_insights_popular'], $this->liveRules());
+
+        $again = $this->command('collections/apply');
+        $this->assertStringContainsString($this->prefix . 'content_insights_popular is up to date.', $again['out']);
+    }
+
+    public function testTheDailyUpdateCreatesAMissingRuleAndNeverChangesOne(): void
+    {
+        // TS-10 steps 2-3, TN-21 (BR-25).
+        $section = $this->createSection();
+        $this->useSettings($this->settings(insights: false, section: $section));
+        $this->assertSame(ExitCode::OK, $this->command('collections/apply')['exit']);
+        $this->useSettings($this->settings(section: $section));
+
+        $popular = $this->prefix . 'content_insights_popular';
+        $nohits = $this->prefix . 'content_insights_nohits';
+        $result = $this->update(0)[0];
+        $this->assertNull($result['error']);
+        $this->assertSame([$popular, $popular, $nohits, $nohits], $result['repaired'], 'each list, then its rule');
+        $this->assertSame([$nohits, $popular], $this->liveRules());
+        $this->assertTrue($result['first']);
+
+        // A rule changed in the dashboard stays changed; one deleted there comes back.
+        $rules = $this->admin->analytics->rules();
+        $changed = $rules[$popular]->retrieve();
+        $changed['params']['limit'] = 7;
+        $rules[$popular]->update(array_intersect_key($changed, array_flip(['name', 'type', 'collection', 'event_type', 'params'])));
+        $rules[$nohits]->delete();
+
+        $run = $this->command('insights/update', ['content']);
+        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
+        $this->assertStringContainsString("content: created the missing $nohits.", $run['out']);
+        $this->assertSame([$nohits, $popular], $this->liveRules());
+        $this->assertSame(7, (int)$rules[$popular]->retrieve()['params']['limit']);
+    }
+
+    public function testNothingIsRepairedWithAnalyticsSwitchedOff(): void
+    {
+        // BR-25: skipped when analytics.enabled is off.
+        $this->useSettings($this->settings(analytics: false));
+        $this->assertSame([], $this->insights()->update('content', $this->day(0)));
+        $this->assertSame([], $this->plugin->analytics->ensureInsights('content'));
+        $this->assertSame([], $this->liveRules());
+        $this->assertSame([], $this->liveCollections());
+    }
+
+    public function testApplyWithACollectionTouchesOnlyThatCollectionsRules(): void
+    {
+        $settings = $this->settings();
+        $settings->collections['other'] = ['insights' => true];
+        $this->useSettings($settings);
+
+        $handles = array_column($this->plugin->analytics->apply(true, 'content'), 'handle');
+        $this->assertSame(['content.insights_popular', 'content.insights_nohits'], $handles);
+        $this->assertCount(4, $this->plugin->analytics->apply(true));
+    }
+
     // Helpers --------------------------------------------------------------------------------------
+
+    /**
+     * This test's analytics rules on the server, by name, sorted.
+     *
+     * @return string[]
+     */
+    private function liveRules(): array
+    {
+        $names = array_values(array_filter(
+            array_map(fn(array $rule) => (string)($rule['name'] ?? ''), $this->admin->analytics->rules()->retrieve()),
+            fn(string $name) => str_starts_with($name, $this->prefix),
+        ));
+        sort($names);
+
+        return $names;
+    }
+
+    /**
+     * This test's collections on the server, sorted.
+     *
+     * @return string[]
+     */
+    private function liveCollections(): array
+    {
+        $names = array_values(array_filter(
+            array_map(fn(array $collection) => (string)$collection['name'], $this->admin->collections->retrieve()),
+            fn(string $name) => str_starts_with($name, $this->prefix),
+        ));
+        sort($names);
+
+        return $names;
+    }
 
     private function insights(): Insights
     {
@@ -333,7 +470,7 @@ class InsightsTest extends Unit
     }
 
     /**
-     * @return list<array{collection: string, day: string, first: bool, popular: int, nohits: int, error: string|null}>
+     * @return list<array{collection: string, day: string, first: bool, popular: int, nohits: int, repaired: string[], error: string|null}>
      */
     private function update(int $offset): array
     {
@@ -403,7 +540,7 @@ class InsightsTest extends Unit
     /**
      * @param string[] $ignore
      */
-    private function settings(bool $insights = true, int $limit = 1000, array $ignore = ['*', ''], string $port = '', ?Section $section = null): Settings
+    private function settings(bool $insights = true, int $limit = 1000, array $ignore = ['*', ''], string $port = '', ?Section $section = null, bool $analytics = true): Settings
     {
         return new Settings([
             'host' => (string)getenv('TYPESENSE_TEST_HOST'),
@@ -415,7 +552,7 @@ class InsightsTest extends Unit
             'collectionPrefix' => $this->prefix,
             'collections' => ['content' => ['insights' => $insights]],
             'sources' => $section === null ? [] : [['handle' => $section->handle, 'collection' => 'content', 'formatter' => DocumentFormatter::class]],
-            'analytics' => ['insightsLimit' => $limit, 'ignoreQueries' => $ignore],
+            'analytics' => ['enabled' => $analytics, 'insightsLimit' => $limit, 'ignoreQueries' => $ignore],
         ]);
     }
 

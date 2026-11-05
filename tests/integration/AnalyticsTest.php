@@ -82,7 +82,7 @@ class AnalyticsTest extends Unit
 
     public function testRulesAreCreatedOnceAndASecondApplyChangesNothing(): void
     {
-        $this->assertSame(ExitCode::OK, $this->command('collections/apply')['exit']);
+        $this->applyCollectionsOnly();
 
         $run = $this->command('analytics/apply');
         $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
@@ -255,7 +255,7 @@ class AnalyticsTest extends Unit
 
     public function testTheUtilityShowsEachRulesStateAndPointsAtTheApplyCommand(): void
     {
-        $this->assertSame(ExitCode::OK, $this->command('collections/apply')['exit']);
+        $this->applyCollectionsOnly();
         Craft::$app->getView()->setTemplateMode(View::TEMPLATE_MODE_CP);
 
         $html = Utility::contentHtml();
@@ -346,7 +346,7 @@ class AnalyticsTest extends Unit
     public function testSwitchingInsightsOffDeletesTheirRulesAtApplyAndKeepsTheHistory(): void
     {
         // TN-6, with insights the only analytics declared: nothing else would make apply run.
-        $this->command('collections/apply');
+        $this->applyCollectionsOnly();
         $this->useSettings($this->settings(analytics: [], content: ['insights' => true]));
         $this->assertSame(ExitCode::OK, $this->command('analytics/apply')['exit']);
         $foreign = $this->prefix . 'content_handmade';
@@ -435,6 +435,27 @@ class AnalyticsTest extends Unit
     {
         $this->plugin->targets->setSettings($settings);
         $this->plugin->client->setClient($this->plugin->client->createClient($settings, 0));
+    }
+
+    /**
+     * The collection live with every field its rules need, and none of the rules yet. Since
+     * collections/apply applies the analytics rules too (insights BR-24), this test's rules and
+     * their query destinations are taken off the server again afterwards.
+     */
+    private function applyCollectionsOnly(): void
+    {
+        $run = $this->command('collections/apply');
+        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
+        $rules = $this->plugin->analytics->liveRules();
+
+        foreach ($this->ruleNames() as $name) {
+            $this->admin->analytics->rules()[$name]->delete();
+            $destination = $rules[$name]['params']['destination_collection'] ?? null;
+
+            if (($rules[$name]['type'] ?? '') !== 'counter' && is_string($destination)) {
+                $this->admin->collections[$destination]->delete();
+            }
+        }
     }
 
     /**

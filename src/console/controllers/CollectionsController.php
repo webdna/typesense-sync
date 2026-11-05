@@ -69,7 +69,8 @@ class CollectionsController extends Controller
     }
 
     /**
-     * Create missing collections, or alter live ones in place to match the config.
+     * Create missing collections, or alter live ones in place to match the config, then push their
+     * sets, presets and analytics rules. Run it on every deploy, after `craft up`.
      *
      * Never reindexes; says when one is needed. --dry-run prints what would be sent.
      */
@@ -94,6 +95,15 @@ class CollectionsController extends Controller
 
         foreach ($handles as $handle) {
             $ok = $this->apply($handle) && $ok;
+        }
+
+        // BR-24: this is the deploy step, so it applies the analytics rules too (declared and
+        // insights), after the collections and presets, since a counter needs its field in the
+        // live collection. With --collection, only that collection's.
+        $analytics = self::plugin()->analytics;
+
+        if ($analytics->isEnabled() || $analytics->hasRetired()) {
+            $ok = $this->applyRules($this->dryRun, $this->collection, Craft::t('typesense-sync', 'Analytics')) && $ok;
         }
 
         return self::exit($ok);

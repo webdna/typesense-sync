@@ -93,9 +93,14 @@ class Insights extends Component
      * collection Typesense cannot serve keeps the figures it had (TN-14). Rows older than
      * RETENTION_DAYS are deleted (BR-17).
      *
+     * Before reading, a missing insights rule or list is created, and one that exists is left as
+     * it is (BR-25), so a rule deleted in the dashboard, or never applied, does not stop the
+     * figures. Nothing is repaired with analytics switched off: no collection has insights then.
+     *
      * @param DateTimeInterface|null $today The day to record, in UTC; now when null. A test hook.
-     * @return list<array{collection: string, day: string, first: bool, popular: int, nohits: int, error: string|null}>
-     *         One per collection: the searches written of each kind, or why nothing was.
+     * @return list<array{collection: string, day: string, first: bool, popular: int, nohits: int, repaired: string[], error: string|null}>
+     *         One per collection: the searches written of each kind, the server names created
+     *         first, or why nothing was written.
      */
     public function update(?string $handle = null, ?DateTimeInterface $today = null): array
     {
@@ -103,9 +108,10 @@ class Insights extends Component
         $results = [];
 
         foreach ($this->rulesByCollection($handle) as $collection => $rules) {
-            $result = ['collection' => $collection, 'day' => $day, 'first' => false, 'popular' => 0, 'nohits' => 0, 'error' => null];
+            $result = ['collection' => $collection, 'day' => $day, 'first' => false, 'popular' => 0, 'nohits' => 0, 'repaired' => [], 'error' => null];
 
             try {
+                $result['repaired'] = TypesenseSync::getInstance()->analytics->ensureInsights($collection);
                 $read = [];
 
                 foreach ($rules as $ruleHandle => $rule) {

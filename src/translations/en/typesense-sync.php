@@ -507,6 +507,7 @@ return [
     'Insights are off for “{collection}”; nothing to update.' => 'Insights are off for “{collection}”; nothing to update.',
     'No collection has insights switched on; nothing to update.' => 'No collection has insights switched on; nothing to update.',
     'Nothing was updated: {error}' => 'Nothing was updated: {error}',
+    'created the missing {names}.' => 'created the missing {names}.',
     'first update, a starting point for {day}: {popular, plural, =1{1 popular search} other{# popular searches}} and {nohits, plural, =1{1 search} other{# searches}} with no results. Figures start from the next update.' => 'first update, a starting point for {day}: {popular, plural, =1{1 popular search} other{# popular searches}} and {nohits, plural, =1{1 search} other{# searches}} with no results. Figures start from the next update.',
     'updated for {day}: {popular, plural, =1{1 popular search} other{# popular searches}} and {nohits, plural, =1{1 search} other{# searches}} with no results.' => 'updated for {day}: {popular, plural, =1{1 popular search} other{# popular searches}} and {nohits, plural, =1{1 search} other{# searches}} with no results.',
 ];
