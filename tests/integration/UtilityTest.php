@@ -449,7 +449,7 @@ class UtilityTest extends Unit
         (new SynonymGroup(['collection' => 'old', 'sortOrder' => 1, 'words' => ['a', 'b']]))->populateRecord($record);
         $record->save(false);
 
-        $expected = ['gone' => ['rules' => 2, 'synonyms' => 0], 'old' => ['rules' => 0, 'synonyms' => 1]];
+        $expected = ['gone' => ['rules' => 2, 'synonyms' => 0, 'stopwords' => 0, 'searchCounts' => 0], 'old' => ['rules' => 0, 'synonyms' => 1, 'stopwords' => 0, 'searchCounts' => 0]];
         $this->assertSame($expected, $this->plugin->rules->orphans());
 
         $variables = Utility::variables();

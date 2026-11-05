@@ -20,15 +20,23 @@ use webdna\typesensesync\jobs\PushRules;
 use webdna\typesensesync\models\CollectionConfig;
 use webdna\typesensesync\models\Rule;
 use webdna\typesensesync\models\SourceConfig;
+use webdna\typesensesync\models\Stopword;
 use webdna\typesensesync\models\SynonymGroup;
 use webdna\typesensesync\records\RuleRecord;
+use webdna\typesensesync\records\SearchCountRecord;
+use webdna\typesensesync\records\StopwordRecord;
 use webdna\typesensesync\records\SynonymRecord;
 use webdna\typesensesync\TypesenseSync;
 use yii\base\InvalidConfigException;
 
 /**
- * Curation rules and synonym groups: the rows editors keep in Craft, and the one curation set and
- * one synonym set per collection that Typesense holds as a copy of them (BR-1).
+ * Curation rules, synonym groups and stopwords: the rows editors keep in Craft, and the one curation
+ * set, one synonym set and one stopwords set per collection that Typesense holds as a copy of them.
+ *
+ * Stopwords are not linked to a collection the way the other two sets are: Typesense has no such
+ * link, and every scoped key names the set instead (insights spec BR-3). So the stopwords set is
+ * never in {@see LINK_KEYS}, and must always exist once a key can name it — a search naming a
+ * stopwords set that does not exist fails.
  *
  * Craft is the source of truth (BR-14). A push PUTs a collection's whole set, built from the rows
  * every time, so a push can be repeated and the later of two pushes always equals the stored rows
@@ -54,7 +62,24 @@ class Rules extends Component
      */
     public const KIND_SYNONYMS = 'synonyms';
 
-    public const KINDS = [self::KIND_RULES, self::KIND_SYNONYMS];
+    /**
+     * The stopwords set: words every search through a plugin key ignores.
+     *
+     * @since 1.2.0
+     */
+    public const KIND_STOPWORDS = 'stopwords';
+
+    public const KINDS = [self::KIND_RULES, self::KIND_SYNONYMS, self::KIND_STOPWORDS];
+
+    /**
+     * What the stopwords set holds while Craft holds no stopwords. Typesense 30.0 refuses an empty
+     * stopwords list, and a search naming a set that does not exist fails, so an empty list is
+     * pushed as this one token, which no real search contains. It is never shown or exported, and
+     * the state compares words with it taken out.
+     *
+     * @since 1.2.0
+     */
+    public const EMPTY_STOPWORD = 'typesensesyncnostopwords';
 
     /**
      * Typesense's set equals the desired one and the live collection links it.
@@ -82,11 +107,23 @@ class Rules extends Component
     private const PENDING_TTL = PushRules::ATTEMPTS * PushRules::TTR + 60;
 
     /**
-     * The collection-schema key that lists each kind's linked sets.
+     * The collection-schema key that lists each kind's linked sets. Stopwords have none.
      */
     public const LINK_KEYS = [
         self::KIND_RULES => 'curation_sets',
         self::KIND_SYNONYMS => 'synonym_sets',
+    ];
+
+    /**
+     * Every table keyed by collection handle, by the key orphans() and prune() count it under.
+     *
+     * @var array<string, class-string<\craft\db\ActiveRecord>>
+     */
+    private const ORPHAN_TABLES = [
+        self::KIND_RULES => RuleRecord::class,
+        self::KIND_SYNONYMS => SynonymRecord::class,
+        self::KIND_STOPWORDS => StopwordRecord::class,
+        'searchCounts' => SearchCountRecord::class,
     ];
 
     // Rows ---------------------------------------------------------------------------------------
@@ -129,6 +166,58 @@ class Rules extends Component
         $record = SynonymRecord::findOne($id);
 
         return $record !== null ? SynonymGroup::fromRecord($record) : null;
+    }
+
+    /**
+     * A collection's stopwords, alphabetical.
+     *
+     * @return Stopword[]
+     * @since 1.2.0
+     */
+    public function getStopwords(string $collection): array
+    {
+        /** @var StopwordRecord[] $records */
+        $records = StopwordRecord::find()->where(['collection' => $collection])->orderBy(['word' => SORT_ASC, 'id' => SORT_ASC])->all();
+
+        return array_map(fn(StopwordRecord $record) => Stopword::fromRecord($record), $records);
+    }
+
+    /**
+     * @since 1.2.0
+     */
+    public function getStopwordById(int $id): ?Stopword
+    {
+        $record = StopwordRecord::findOne($id);
+
+        return $record !== null ? Stopword::fromRecord($record) : null;
+    }
+
+    /**
+     * Validate and store a stopword (BR-2). Does not push.
+     *
+     * Two editors adding the same word at once both pass validation; the table's unique key then
+     * refuses the second with an IntegrityException, which the caller turns into the duplicate
+     * message (TN-15).
+     *
+     * @since 1.2.0
+     */
+    public function saveStopword(Stopword $stopword): bool
+    {
+        if (!$stopword->validate()) {
+            return false;
+        }
+
+        $record = ($stopword->id !== null ? StopwordRecord::findOne($stopword->id) : null) ?? new StopwordRecord();
+        $stopword->populateRecord($record);
+
+        if (!$record->save(false)) {
+            return false;
+        }
+
+        $stopword->id = (int)$record->id;
+        $stopword->uid = $record->uid;
+
+        return true;
     }
 
     /**
@@ -197,11 +286,11 @@ class Rules extends Component
     }
 
     /**
-     * Delete one row of either kind. Does not push.
+     * Delete one row of any kind. Does not push.
      */
     public function deleteRow(string $kind, int $id): bool
     {
-        $record = $kind === self::KIND_RULES ? RuleRecord::findOne($id) : SynonymRecord::findOne($id);
+        $record = self::recordClass($kind)::findOne($id);
 
         return $record !== null && $record->delete() !== false;
     }
@@ -214,6 +303,10 @@ class Rules extends Component
      */
     public function reorder(string $kind, string $collection, array $ids): void
     {
+        if ($kind === self::KIND_STOPWORDS) {
+            throw new InvalidArgumentException(Craft::t('typesense-sync', 'Stopwords have no order.'));
+        }
+
         $class = $kind === self::KIND_RULES ? RuleRecord::class : SynonymRecord::class;
         $current = $class::find()->select(['id'])->where(['collection' => $collection])->orderBy(['sortOrder' => SORT_ASC, 'id' => SORT_ASC])->column();
         $current = array_map('intval', $current);
@@ -226,17 +319,18 @@ class Rules extends Component
     }
 
     /**
-     * Rows kept for collections the config no longer declares (BR-21): neither shown in the section
-     * nor pushed, and deleted only by `rules/prune`.
+     * Rows kept for collections the config no longer declares (BR-21; insights BR-6): neither
+     * shown in the section nor pushed, and deleted only by `rules/prune`. `searchCounts` is the
+     * number of insights count rows.
      *
-     * @return array<string, array{rules: int, synonyms: int}> By collection handle, sorted.
+     * @return array<string, array{rules: int, synonyms: int, stopwords: int, searchCounts: int}> By collection handle, sorted.
      */
     public function orphans(): array
     {
         $declared = array_keys(TypesenseSync::getInstance()->targets->getSettings()->getCollectionConfigs());
         $orphans = [];
 
-        foreach ([self::KIND_RULES => RuleRecord::class, self::KIND_SYNONYMS => SynonymRecord::class] as $kind => $class) {
+        foreach (self::ORPHAN_TABLES as $kind => $class) {
             $counts = $class::find()
                 ->select(['collection', 'count' => 'COUNT(*)'])
                 ->where(['not in', 'collection', $declared])
@@ -246,7 +340,7 @@ class Rules extends Component
 
             foreach ($counts as $count) {
                 $handle = (string)$count['collection'];
-                $orphans[$handle] ??= [self::KIND_RULES => 0, self::KIND_SYNONYMS => 0];
+                $orphans[$handle] ??= array_fill_keys(array_keys(self::ORPHAN_TABLES), 0);
                 $orphans[$handle][$kind] = (int)$count['count'];
             }
         }
@@ -257,10 +351,11 @@ class Rules extends Component
     }
 
     /**
-     * Delete the rows kept for a collection the config no longer declares (BR-21). Typesense is
-     * not touched: without the collection's config the plugin cannot name its sets.
+     * Delete the rows kept for a collection the config no longer declares (BR-21; insights BR-6):
+     * rules, synonym groups, stopwords and search counts. Typesense is not touched: without the
+     * collection's config the plugin cannot name its sets.
      *
-     * @return array{rules: int, synonyms: int} The rows deleted.
+     * @return array{rules: int, synonyms: int, stopwords: int, searchCounts: int} The rows deleted.
      * @throws InvalidArgumentException when the collection is still declared.
      */
     public function prune(string $collection): array
@@ -272,10 +367,7 @@ class Rules extends Component
         $transaction = Craft::$app->getDb()->beginTransaction();
 
         try {
-            $deleted = [
-                self::KIND_RULES => RuleRecord::deleteAll(['collection' => $collection]),
-                self::KIND_SYNONYMS => SynonymRecord::deleteAll(['collection' => $collection]),
-            ];
+            $deleted = array_map(fn(string $class) => (int)$class::deleteAll(['collection' => $collection]), self::ORPHAN_TABLES);
             $transaction->commit();
         } catch (Throwable $e) {
             $transaction->rollBack();
@@ -357,7 +449,7 @@ class Rules extends Component
     // What Typesense is sent ---------------------------------------------------------------------
 
     /**
-     * The set a collection owns for a kind: its live alias plus `_rules` or `_synonyms`, so the
+     * The set a collection owns for a kind: its live alias plus `_rules`, `_synonyms` or `_stopwords`, so the
      * collection prefix keeps environments sharing a cluster apart (BR-1).
      *
      * @throws InvalidConfigException when the collection is undeclared or its name resolves to nothing.
@@ -370,20 +462,25 @@ class Rules extends Component
     /**
      * Exactly what a push sends for one kind: every enabled row in order, as Typesense items
      * (BR-5, BR-9, BR-11). An element that no longer resolves is skipped and logged (BR-8), and a
-     * rule left with nothing to pin or hide is skipped with it.
+     * rule left with nothing to pin or hide is skipped with it. Stopwords are `{stopwords: [...]}`,
+     * alphabetical, and {@see EMPTY_STOPWORD} alone when there are none.
      *
-     * @return array{items: list<array<string, mixed>>}
+     * @return array{items: list<array<string, mixed>>}|array{stopwords: list<string>}
      * @throws InvalidConfigException when the collection is undeclared.
      */
     public function desiredSet(string $collection, string $kind): array
     {
-        return ['items' => $kind === self::KIND_RULES ? $this->ruleItems($collection) : $this->synonymItems($collection)];
+        return match ($kind) {
+            self::KIND_RULES => ['items' => $this->ruleItems($collection)],
+            self::KIND_SYNONYMS => ['items' => $this->synonymItems($collection)],
+            default => ['stopwords' => $this->stopwordList($collection) ?: [self::EMPTY_STOPWORD]],
+        };
     }
 
     /**
-     * PUT both of a collection's sets, then link them to the live version if it does not already
-     * link them (other links are kept). Before the collection exists only the sets are written;
-     * a version links them when it is built.
+     * PUT all three of a collection's sets, then link the curation and synonym sets to the live
+     * version if it does not already link them (other links are kept). Before the collection
+     * exists only the sets are written; a version links them when it is built.
      *
      * @throws SyncException when Typesense cannot be reached or refuses a write.
      * @throws InvalidConfigException when the collection is undeclared.
@@ -394,15 +491,7 @@ class Rules extends Component
 
         foreach (self::KINDS as $kind) {
             $name = $this->setName($collection, $kind);
-            $payload = $this->desiredSet($collection, $kind);
-
-            try {
-                $kind === self::KIND_RULES
-                    ? $client->curationSets->upsert($name, $payload)
-                    : $client->synonymSets->upsert($name, $payload);
-            } catch (Throwable $e) {
-                throw $this->failure(Craft::t('typesense-sync', 'Could not write set "{name}"', ['name' => $name]), $e);
-            }
+            $this->writeSet($client, $kind, $name, $this->desiredSet($collection, $kind));
         }
 
         $this->link($collection);
@@ -430,8 +519,8 @@ class Rules extends Component
     }
 
     /**
-     * Bring Typesense into line with Craft for one collection (BR-14, BR-15): when either set is
-     * missing, unlinked or changed outside Craft, push both. Typesense's version is never kept.
+     * Bring Typesense into line with Craft for one collection (BR-14, BR-15; insights BR-4): when
+     * any set is missing, unlinked or changed outside Craft, push all three. Typesense's version is never kept.
      * A dry run makes the same decision and writes nothing.
      *
      * @return array{pushed: bool, sets: array<string, array{state: string, name: string, exists: bool, linked: bool, differs: int, message: ?string}>, message: string}
@@ -621,14 +710,7 @@ class Rules extends Component
                 continue;
             }
 
-            try {
-                $kind === self::KIND_RULES
-                    ? $client->curationSets->upsert($name, $this->desiredSet($collection, $kind))
-                    : $client->synonymSets->upsert($name, $this->desiredSet($collection, $kind));
-            } catch (Throwable $e) {
-                throw $this->failure(Craft::t('typesense-sync', 'Could not write set "{name}"', ['name' => $name]), $e);
-            }
-
+            $this->writeSet($client, $kind, $name, $this->desiredSet($collection, $kind));
             $written[] = $name;
         }
 
@@ -639,7 +721,8 @@ class Rules extends Component
 
     /**
      * Each kind's state against Typesense (§4 States): whether the set exists, whether the live
-     * collection links it, and how many items differ from the desired set.
+     * collection links it, and how many items differ from the desired set. Stopwords are never
+     * linked, so they count as linked whenever they exist; their difference is in words.
      *
      * @return array<string, array{state: string, name: string, exists: bool, linked: bool, differs: int, message: ?string}>
      * @throws InvalidConfigException when the collection is undeclared.
@@ -671,8 +754,13 @@ class Rules extends Component
             }
 
             $row['exists'] = $live !== null;
-            $row['linked'] = $schema !== null && in_array($name, array_map('strval', (array)($schema[self::LINK_KEYS[$kind]] ?? [])), true);
-            $row['differs'] = self::countDiffering($this->desiredSet($collection, $kind)['items'], (array)($live['items'] ?? []));
+            $row['linked'] = isset(self::LINK_KEYS[$kind])
+                ? $schema !== null && in_array($name, array_map('strval', (array)($schema[self::LINK_KEYS[$kind]] ?? [])), true)
+                : $live !== null;
+            $desired = $this->desiredSet($collection, $kind);
+            $row['differs'] = $kind === self::KIND_STOPWORDS
+                ? self::countDifferingWords($desired['stopwords'] ?? [], (array)($live['stopwords'] ?? []))
+                : self::countDiffering($desired['items'] ?? [], (array)($live['items'] ?? []));
             $row['state'] = match (true) {
                 !$row['exists'] || !$row['linked'] => self::STATE_NOT_LIVE,
                 $row['differs'] === 0 => self::STATE_IN_STEP,
@@ -686,7 +774,8 @@ class Rules extends Component
     }
 
     /**
-     * A set as Typesense holds it, or null when it does not exist.
+     * A set as Typesense holds it, or null when it does not exist. A stopwords set is
+     * `{id, stopwords}`, its words lower case, each once, in no particular order (30.0).
      *
      * @return array<string, mixed>|null
      * @throws SyncException when Typesense cannot be asked.
@@ -696,9 +785,12 @@ class Rules extends Component
         $client = $this->client();
 
         try {
-            return $kind === self::KIND_RULES
-                ? $client->curationSets[$name]->retrieve()
-                : $client->synonymSets[$name]->retrieve();
+            return match ($kind) {
+                self::KIND_RULES => $client->curationSets[$name]->retrieve(),
+                self::KIND_SYNONYMS => $client->synonymSets[$name]->retrieve(),
+                // 30.0 wraps the one set in a `stopwords` key.
+                default => (array)($client->stopwords->get($name)['stopwords'] ?? []),
+            };
         } catch (ObjectNotFound) {
             return null;
         } catch (Throwable $e) {
@@ -752,6 +844,26 @@ class Rules extends Component
     }
 
     /**
+     * How many words are in one stopwords list and not the other, ignoring case, order, repeats
+     * and {@see EMPTY_STOPWORD}.
+     *
+     * @param array<int, mixed> $wanted
+     * @param array<int, mixed> $live
+     * @since 1.2.0
+     */
+    public static function countDifferingWords(array $wanted, array $live): int
+    {
+        $words = static fn(array $list): array => array_values(array_diff(
+            array_unique(array_map([Stopword::class, 'normalise'], array_filter($list, 'is_string'))),
+            [self::EMPTY_STOPWORD],
+        ));
+        $wanted = $words($wanted);
+        $live = $words($live);
+
+        return count(array_diff($wanted, $live)) + count(array_diff($live, $wanted));
+    }
+
+    /**
      * An item with the values Typesense fills in on its own taken out (false, '', null, [] —
      * `remove_matched_tokens: false`, a synonym's `root: ""`) and its keys sorted, so a retrieved
      * item compares equal to the one sent. Nothing this service sends is false or empty.
@@ -787,12 +899,28 @@ class Rules extends Component
      * linked makes every search on the collection fail with 404 until one of that name exists
      * again. A set already gone is not an error.
      *
+     * A stopwords set has no link to remove, but every key that names it fails the same way
+     * ("Could not find the stopword set named …", 30.0) until it exists again.
+     *
      * @return string[] The physical collections it was unlinked from.
      * @throws SyncException
      */
     public function deleteSet(string $kind, string $name): array
     {
         $client = $this->client();
+
+        if ($kind === self::KIND_STOPWORDS) {
+            try {
+                $client->stopwords->delete($name);
+            } catch (ObjectNotFound) {
+                // Already gone: the outcome wanted.
+            } catch (Throwable $e) {
+                throw $this->failure(Craft::t('typesense-sync', 'Could not delete set "{name}"', ['name' => $name]), $e);
+            }
+
+            return [];
+        }
+
         $key = self::LINK_KEYS[$kind];
         $unlinked = [];
 
@@ -832,6 +960,51 @@ class Rules extends Component
     }
 
     // Internals ----------------------------------------------------------------------------------
+
+    /**
+     * PUT one set, whole.
+     *
+     * @param array<string, mixed> $payload What desiredSet() returns.
+     * @throws SyncException
+     */
+    private function writeSet(TypesenseClient $client, string $kind, string $name, array $payload): void
+    {
+        try {
+            match ($kind) {
+                self::KIND_RULES => $client->curationSets->upsert($name, $payload),
+                self::KIND_SYNONYMS => $client->synonymSets->upsert($name, $payload),
+                default => $client->stopwords->put(['name' => $name] + $payload),
+            };
+        } catch (Throwable $e) {
+            throw $this->failure(Craft::t('typesense-sync', 'Could not write set "{name}"', ['name' => $name]), $e);
+        }
+    }
+
+    /**
+     * The collection's stopwords as Typesense is sent them: lower case, alphabetical.
+     *
+     * @return list<string>
+     * @throws InvalidConfigException
+     */
+    private function stopwordList(string $collection): array
+    {
+        $this->config($collection);
+
+        return array_values(array_map(fn(Stopword $stopword) => Stopword::normalise($stopword->word), $this->getStopwords($collection)));
+    }
+
+    /**
+     * @return class-string<RuleRecord>|class-string<SynonymRecord>|class-string<StopwordRecord>
+     */
+    private static function recordClass(string $kind): string
+    {
+        return match ($kind) {
+            self::KIND_RULES => RuleRecord::class,
+            self::KIND_SYNONYMS => SynonymRecord::class,
+            self::KIND_STOPWORDS => StopwordRecord::class,
+            default => throw new InvalidArgumentException(Craft::t('typesense-sync', 'Unknown kind “{kind}”.', ['kind' => $kind])),
+        };
+    }
 
     /**
      * @return list<array<string, mixed>>

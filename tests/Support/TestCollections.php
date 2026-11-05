@@ -56,5 +56,11 @@ final class TestCollections
                 $admin->synonymSets[(string)$set['name']]->delete();
             }
         }
+
+        foreach ((array)($admin->stopwords->getAll()['stopwords'] ?? []) as $set) {
+            if ($ours($set['id'] ?? '')) {
+                $admin->stopwords->delete((string)$set['id']);
+            }
+        }
     }
 }

@@ -8,7 +8,7 @@ use webdna\typesensesync\TypesenseSync;
 use yii\queue\RetryableJobInterface;
 
 /**
- * Push one collection's curation and synonym sets after a push from the CP failed (BR-4).
+ * Push one collection's curation, synonym and stopwords sets after a push from the CP failed (BR-4).
  *
  * The sets are rebuilt from the rows when the job runs, so a job queued before later edits still
  * sends what is stored now, and two of them waiting for one collection do no harm. Retried while

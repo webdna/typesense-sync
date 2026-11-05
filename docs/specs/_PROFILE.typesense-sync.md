@@ -155,6 +155,21 @@ docker compose run --rm php composer validate --strict --no-plugins
   `stem: false`** (probed both, 30 Oct 2026). The test container is 30.0, so a test cannot read the
   option back: assert on `desiredSet()` and on search, and compare only through
   `Rules::countDiffering()`, which skips the key where the read lacks it.
+- **A stopwords set can never be empty, and a search naming a missing one fails** (30.0, probed 5 Nov
+  2026). `PUT /stopwords/<name>` with `stopwords: []` is refused ("Parameter `stopwords` is empty");
+  a search, or a scoped key, naming a set that does not exist answers "Could not find the stopword
+  set named `<name>`." — every search, not just ones containing a stopword. So the set must exist
+  before any key can name it: an empty list is pushed as `Rules::EMPTY_STOPWORD`, one inert token,
+  and `ensureSets()` makes it before every build. Deleting the set by hand breaks search until the
+  next apply or save.
+- **A stopwords set reads back changed** (30.0): `GET /stopwords/<name>` wraps it as
+  `{"stopwords": {"id", "stopwords": [...]}}`, the words lower case, each once, in no stable order,
+  and a phrase split into its words. Compare only through `Rules::countDifferingWords()`. A scoped
+  key's embedded `stopwords` beats the request's, empty or naming another set.
+- **`typesense-php` 6's stopwords API is not like the set classes**: `$client->stopwords->get($name)`,
+  `getAll()`, `put(['name' => $name, 'stopwords' => [...]])`, `delete($name)` — no
+  `$client->stopwords[$name]`. `put()` sends `name` in the body too, which 30.0 accepts. A missing
+  set is `ObjectNotFound`.
 
 ### Tooling
 

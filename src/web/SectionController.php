@@ -287,7 +287,11 @@ abstract class SectionController extends Controller
         }
 
         foreach ($state as $kind => $row) {
-            $what = $kind === Rules::KIND_RULES ? Craft::t('typesense-sync', 'Rules') : Craft::t('typesense-sync', 'Synonyms');
+            $what = match ($kind) {
+                Rules::KIND_RULES => Craft::t('typesense-sync', 'Rules'),
+                Rules::KIND_SYNONYMS => Craft::t('typesense-sync', 'Synonyms'),
+                default => Craft::t('typesense-sync', 'Stopwords'),
+            };
             $text = match ($row['state']) {
                 Rules::STATE_UNKNOWN => Craft::t('typesense-sync', 'Can’t check {what} — Typesense is unreachable: {message}', ['what' => mb_strtolower($what), 'message' => (string)$row['message']]),
                 Rules::STATE_NOT_LIVE => Craft::t('typesense-sync', '{what} are saved but not live yet ({reason}). They go live on the next save, or now with Push now.', ['what' => $what, 'reason' => Rules::describeState($row)]),

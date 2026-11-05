@@ -460,11 +460,11 @@ class RulesConsoleTest extends Unit
         $record = new SynonymRecord();
         (new SynonymGroup(['collection' => 'gone', 'words' => ['a', 'b']]))->populateRecord($record);
         $record->save(false);
-        $this->assertSame(['gone' => ['rules' => 1, 'synonyms' => 1]], $this->plugin->rules->orphans());
+        $this->assertSame(['gone' => ['rules' => 1, 'synonyms' => 1, 'stopwords' => 0, 'searchCounts' => 0]], $this->plugin->rules->orphans());
 
         $wrong = $this->command('rules/prune', ['gone'], ['content']);
         $this->assertSame(ExitCode::USAGE, $wrong['exit'], 'a wrong answer refuses');
-        $this->assertSame(['gone' => ['rules' => 1, 'synonyms' => 1]], $this->plugin->rules->orphans());
+        $this->assertSame(['gone' => ['rules' => 1, 'synonyms' => 1, 'stopwords' => 0, 'searchCounts' => 0]], $this->plugin->rules->orphans());
 
         $declared = $this->command('rules/prune', ['content', 'confirm' => 'content']);
         $this->assertSame(ExitCode::USAGE, $declared['exit']);

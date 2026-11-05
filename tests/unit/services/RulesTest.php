@@ -77,4 +77,23 @@ class RulesTest extends Unit
         $this->assertSame(1, Rules::countDiffering([$sent], [$read(false)]));
         $this->assertSame(1, Rules::countDiffering([$off], [$read(true)]));
     }
+
+    public function testStopwordsCompareAsWordsWhateverTheCaseOrderOrPlaceholder(): void
+    {
+        // Insights BR-4: 30.0 reads a list back lower case, each word once, in its own order.
+        $this->assertSame(0, Rules::countDifferingWords(['near', 'the'], ['the', 'near']));
+        $this->assertSame(0, Rules::countDifferingWords(['near', 'the'], ['The', 'near', 'the']));
+        // The placeholder an empty list is pushed as is never a word.
+        $this->assertSame(0, Rules::countDifferingWords([Rules::EMPTY_STOPWORD], []));
+        $this->assertSame(0, Rules::countDifferingWords([], [Rules::EMPTY_STOPWORD]));
+        $this->assertSame(1, Rules::countDifferingWords([Rules::EMPTY_STOPWORD], ['the']));
+        // One missing and one extra are two differences.
+        $this->assertSame(2, Rules::countDifferingWords(['near', 'the'], ['the', 'please']));
+    }
+
+    public function testStopwordsHaveNoOrder(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        (new Rules())->reorder(Rules::KIND_STOPWORDS, 'content', [1, 2]);
+    }
 }

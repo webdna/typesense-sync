@@ -8,6 +8,7 @@ use webdna\typesensesync\errors\SyncException;
 use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\services\Client;
 use webdna\typesensesync\services\Collections;
+use webdna\typesensesync\services\Rules;
 use webdna\typesensesync\tests\fixtures\formatters\BackReferencingFormatter;
 use webdna\typesensesync\tests\fixtures\formatters\ConflictingFormatter;
 use webdna\typesensesync\tests\fixtures\formatters\EventsFormatter;
@@ -203,8 +204,9 @@ class CollectionsTest extends Unit
         $this->useSettings($this->settings(['defaultSortingField' => 'startDate']));
         // A version left behind by a failed run is never reused.
         $this->respond($this->notFound(), $this->json([['name' => 'test_content_1'], ['name' => 'other_1']]));
-        // The rule set exists, the synonym set does not yet.
+        // The rule set exists, the synonym and stopwords sets do not yet.
         $this->respond($this->json(['name' => 'test_content_rules', 'items' => []]), $this->notFound(), $this->json(['items' => []]));
+        $this->respond($this->notFound(), $this->json(['id' => 'test_content_stopwords', 'stopwords' => [Rules::EMPTY_STOPWORD]]));
         $this->respond($this->json(['name' => 'test_content_2']), $this->json(['name' => 'test_content']));
 
         $result = $this->collections()->apply('content');
@@ -218,19 +220,24 @@ class CollectionsTest extends Unit
             'GET /curation_sets/test_content_rules',
             'GET /synonym_sets/test_content_synonyms',
             'PUT /synonym_sets/test_content_synonyms',
+            'GET /stopwords/test_content_stopwords',
+            'PUT /stopwords/test_content_stopwords',
             'POST /collections',
             'PUT /aliases/test_content',
         ], $this->paths(), 'a missing set is made before the version that links it');
         $this->assertSame(['items' => []], $this->sent(4));
+        // Typesense refuses an empty list (insights BR-1).
+        $this->assertSame(['name' => 'test_content_stopwords', 'stopwords' => [Rules::EMPTY_STOPWORD]], $this->sent(6));
 
-        $created = $this->sent(5);
+        $created = $this->sent(7);
         $this->assertSame('test_content_2', $created['name']);
         $this->assertSame('startDate', $created['default_sorting_field']);
         $this->assertTrue($created['enable_nested_fields'], 'on unless the collection says otherwise');
         $this->assertSame(['startDate', 'title', 'url'], $this->names($created['fields']));
         $this->assertSame(['test_content_rules'], $created['curation_sets'], 'BR-2');
         $this->assertSame(['test_content_synonyms'], $created['synonym_sets']);
-        $this->assertSame(['collection_name' => 'test_content_2'], $this->sent(6));
+        $this->assertArrayNotHasKey('stopword_sets', $created, 'stopwords are never linked (insights BR-3)');
+        $this->assertSame(['collection_name' => 'test_content_2'], $this->sent(8));
     }
 
     public function testADryRunCreateSendsNothing(): void
@@ -357,8 +364,8 @@ class CollectionsTest extends Unit
     public function testApplyRestoresAMissingLinkWithThePatchOfTheSetListsAlone(): void
     {
         $this->respondLive($this->liveFields(), ['curation_sets' => ['test_extra'], 'synonym_sets' => []]);
-        // ensureSets: both exist. link(): reads the live version again, then patches.
-        $this->respond($this->json(['items' => []]), $this->json(['items' => []]));
+        // ensureSets: all three exist. link(): reads the live version again, then patches.
+        $this->respond($this->json(['items' => []]), $this->json(['items' => []]), $this->stopwordsSet());
         $this->respondLive($this->liveFields(), ['curation_sets' => ['test_extra'], 'synonym_sets' => []]);
         $this->respond($this->json([]));
 
@@ -367,11 +374,11 @@ class CollectionsTest extends Unit
         $this->assertSame(Collections::ACTION_ALTER, $result['action']);
         $this->assertFalse($result['reindex'], 'no reindex advised (BR-3)');
         $this->assertSame('Linked test_content_rules, test_content_synonyms to test_content_3.', $result['message']);
-        $this->assertSame('PATCH /collections/test_content_3', $this->paths()[6]);
+        $this->assertSame('PATCH /collections/test_content_3', $this->paths()[7]);
         $patch = ['curation_sets' => ['test_extra', 'test_content_rules'], 'synonym_sets' => ['test_content_synonyms']];
-        $this->assertSame($patch, $this->sent(6), 'the foreign link is kept');
+        $this->assertSame($patch, $this->sent(7), 'the foreign link is kept');
         $this->assertSame($patch, $result['payload']);
-        $this->assertCount(7, $this->http->history);
+        $this->assertCount(8, $this->http->history);
     }
 
     public function testADryRunLinkSendsNothing(): void
@@ -391,7 +398,7 @@ class CollectionsTest extends Unit
         $live = $this->liveFields();
         $live['legacy'] = $this->retrieved('legacy', 'string');
         $this->respondLive($live, ['curation_sets' => []]);
-        $this->respond($this->json(['fields' => []]), $this->json(['items' => []]), $this->json(['items' => []]));
+        $this->respond($this->json(['fields' => []]), $this->json(['items' => []]), $this->json(['items' => []]), $this->stopwordsSet());
         $this->respondLive($this->liveFields(), ['curation_sets' => []]);
         $this->respond($this->json([]));
 
@@ -399,7 +406,7 @@ class CollectionsTest extends Unit
 
         $this->assertSame(['fields' => [['name' => 'legacy', 'drop' => true]], 'curation_sets' => ['test_content_rules']], $result['payload']);
         $this->assertSame(['fields' => [['name' => 'legacy', 'drop' => true]]], $this->sent(2), 'the field alter carries no set list');
-        $this->assertSame(['curation_sets' => ['test_content_rules']], $this->sent(7));
+        $this->assertSame(['curation_sets' => ['test_content_rules']], $this->sent(8));
         $this->assertStringContainsString('Altered test_content_3: +0, -1, ~0.', $result['message']);
         $this->assertStringContainsString('Linked test_content_rules to test_content_3.', $result['message']);
         $this->assertFalse($result['reindex']);
@@ -579,6 +586,14 @@ class CollectionsTest extends Unit
     private function notFound(): Response
     {
         return new Response(404, [], '{"message":"Not found."}');
+    }
+
+    /**
+     * The stopwords set as 30.0 reads it back.
+     */
+    private function stopwordsSet(): Response
+    {
+        return $this->json(['stopwords' => ['id' => 'test_content_stopwords', 'stopwords' => [Rules::EMPTY_STOPWORD]]]);
     }
 
     /**

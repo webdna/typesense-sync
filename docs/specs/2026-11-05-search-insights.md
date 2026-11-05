@@ -13,7 +13,7 @@ related: [2026-09-30-typesense-sync.md, 2026-10-29-typesense-rules.md, _scope/se
 
 # Stopwords, presets and search insights
 
-> **Status:** approved - **Version:** 1.0 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
+> **Status:** approved - **Version:** 1.0.1 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
 > Editors can see what people search for and what finds nothing, fix a failed search in two clicks,
 > and tell search which words to ignore; developers can set how search behaves in one place.
 
@@ -190,7 +190,7 @@ daily update (BR-17). Uninstall drops both tables (BR-7).
 
 | # | Rule |
 |---|---|
-| BR-1 | Each declared collection owns one stopwords set named `<live alias>_stopwords`. It is created at apply and setup even when empty, and pushed whole on every save, delete or import. A failed push keeps the edit and queues a retry, as rules do. The editor sees "Saved, not live yet: <reason>". |
+| BR-1 | Each declared collection owns one stopwords set named `<live alias>_stopwords`. It is created at apply and setup even when empty (as one inert placeholder word, since Typesense refuses an empty list), and pushed whole on every save, delete or import. A failed push keeps the edit and queues a retry, as rules do. The editor sees "Saved, not live yet: <reason>". |
 | BR-2 | A stopword is one word: 1 to 64 characters after trimming, with no whitespace and no punctuation Typesense splits on. Anything else is refused with "One word per entry". Stored and compared in lower case, unique per collection, up to 1,000 per collection. |
 | BR-3 | **Every scoped key the plugin signs for a collection embeds `stopwords: <its set>`**, so stopwords apply with no front-end change and the browser cannot switch them off. `stopwords` joins the reserved parameters a caller or a `DefineScopedKeyEvent` handler cannot set. Stopwords are not a collection link: Typesense 30.0 has none, and refuses a PATCH naming one. |
 | BR-4 | Stopwords take part in the set state the section, the utility and `collections/status` already report (in step, out of step, missing). Apply pushes an out-of-step set. Craft wins on drift, as for rules. |
@@ -472,11 +472,37 @@ in flight at once.
       `tests/unit/models/StopwordTest.php` (7, TS-2 steps 1-2 + the TN-15 key), `MigrationsTest`
       (install, uninstall drops four, upgrade from 1.1.0 with a rule kept + both unique keys, no revert).
       B5 #1 green on 8.2 + 8.4: 285 unit + 162 integration; #2 no output; #3 valid.
-- [ ] **1.2 Stopwords in the rules service** - `src/services/Rules.php` (`KIND_STOPWORDS`, kept out
+- [x] **1.2 Stopwords in the rules service** - `src/services/Rules.php` (`KIND_STOPWORDS`, kept out
       of `LINK_KEYS`; desiredSet, push, liveSet, deleteSet, state, orphans, prune), `jobs/PushRules.php`.
       First probe on 30.0: an empty stopwords PUT, a key naming the set after it was deleted, the
       `typesense-php` 6 `stopwords` API. Record the results in the profile's Traps
       Rules: BR-1, BR-4, BR-6 · Verify: B5 #1, TS-3, TN-3
+      *As built (5 Nov 2026):* **probed on 30.0 first** (profile Traps, B3): an empty stopwords PUT
+      is refused ("Parameter `stopwords` is empty"); a search or scoped key naming a missing set fails
+      every search ("Could not find the stopword set named `…`."); a read wraps the set as
+      `{stopwords: {id, stopwords}}`, lower case, deduped, unordered, a phrase split; the key's
+      embedded `stopwords` beats a request's `stopwords=` and `stopwords=other` (TS-1 step 3 holds);
+      typesense-php 6 is `$client->stopwords->get/getAll/put(['name' => …] + …)/delete`, a missing
+      set `ObjectNotFound`. **So BR-1's "even when empty" is met with a placeholder:** an empty list
+      is pushed as `Rules::EMPTY_STOPWORD` (`typesensesyncnostopwords`), and the state compares with
+      it removed (`Rules::countDifferingWords()`: case, order, repeats ignored; `differs` counts
+      words). 1.5's export and adopt must leave it out. `KIND_STOPWORDS` is in `KINDS`, so
+      `push()` / `ensureSets()` / `state()` / `apply()` cover it with no new caller: setup, apply,
+      `collections/status`, the utility and the section banner (its "Stopwords" label) all show
+      its row already; 1.5 only words it. A stopwords row's `linked` is true whenever the set exists
+      (there is no link); `deleteSet()` for it just deletes. Rows: `getStopwords()` (alphabetical),
+      `getStopwordById()`, `saveStopword()` (no push; TN-15's IntegrityException is the caller's),
+      `deleteRow()` takes the kind, `reorder()` refuses stopwords. `orphans()` / `prune()` now count
+      and delete four tables, keys `rules`, `synonyms`, `stopwords`, `searchCounts` (BR-6; the console
+      still prints only the first two until 1.5). `TestCollections::deleteAll()` deletes the prefix's
+      stopwords sets. Tests: integration `RulesTest` +5 (set made at apply with the placeholder, no
+      schema link, pushed whole down to empty; dashboard edit out of step → apply; deleted by hand →
+      missing, a search naming it fails, apply restores; TS-3 failed push → row kept, job → in step;
+      `deleteSet`; BR-6 orphans + prune), unit `RulesTest` +2 (word comparison, no order); the
+      orphan-shape assertions in `RulesConsoleTest` / `UtilityTest` gained the two keys, and unit
+      `CollectionsTest`'s scripted requests the stopwords set's GET (and PUT when missing). 3 new strings.
+      **Mutation-checked:** pushing `[]` for an empty list fails the suite at the first apply.
+      B5 #1 green on 8.2 + 8.4: 287 unit + 167 integration; #2 no output; #3 valid.
 - [ ] **1.3 Stopwords in every key** - `src/services/Search.php` (`RESERVED_PARAMS`, `scopedKeyParams()`),
       `src/services/Collections.php` (ensureSets before create)
       Rules: BR-3 · Verify: B5 #1, TS-1, TN-2, regression rows 1-2
@@ -576,6 +602,11 @@ of the machinery those notes describe, and the notes hold its traps.
   updated"), so every apply would fail (probed 5 Nov 2026).
 - **Do not accept a phrase as a stopword** - Typesense splits "Care Home" into *care* and *home*
   and drops both from every search, which is not what the editor meant (probed 5 Nov 2026).
+- **Do not let the stopwords set go missing, or push it empty** - a search or key naming a stopwords
+  set that does not exist fails outright ("Could not find the stopword set named `<name>`."), every
+  search on the collection, not only ones with a stopword; and 30.0 refuses `stopwords: []`
+  ("Parameter `stopwords` is empty"). An empty list is pushed as `Rules::EMPTY_STOPWORD`, and
+  `ensureSets()` makes the set before every build (probed 5 Nov 2026, TN-3).
 - **Do not let a caller or event handler set `stopwords` or `preset` around the plugin** - the
   browser could then switch stopwords off, or name another collection's preset.
 - **Do not compute a period from `total`** - Typesense restarts a search's count when it drops off
@@ -638,6 +669,7 @@ docker compose run --rm php composer validate --strict --no-plugins
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-11-05 | 1.0.1 | Task 1.2 probes: BR-1 an empty stopwords set is pushed as one placeholder word (30.0 refuses an empty list, and a missing set fails every search); B3 guardrail added | Claude |
 | 2026-11-05 | 1.0 | Approved by Sam | Sam Birch |
 | 2026-11-05 | 0.5 | Appendix A row 2 closed: *Manage Typesense rules* also shows Insights (Sam, 5 Nov) - BR-20, TS-7 step 3 | Sam Birch |
 | 2026-11-05 | 0.4 | Sam: setup stays the `collections/apply` command, no `up` hook. BR-24 rewritten (README deploy step); BR-25 self-repair kept; TS-10 rewritten, TN-20 and the `up` regression row removed, task 3.3, B2, B3 | Claude, with Sam Birch |
