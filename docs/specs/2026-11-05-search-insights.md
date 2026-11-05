@@ -2,7 +2,7 @@
 spec: Stopwords, presets and search insights
 slug: search-insights
 status: draft
-version: 0.3
+version: 0.4
 date: 2026-11-05
 author: Claude, with Sam Birch
 client: webdna (Plugin Store product); first site St Monica Trust
@@ -13,7 +13,7 @@ related: [2026-09-30-typesense-sync.md, 2026-10-29-typesense-rules.md, _scope/se
 
 # Stopwords, presets and search insights
 
-> **Status:** draft - **Version:** 0.3 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
+> **Status:** draft - **Version:** 0.4 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
 > Editors can see what people search for and what finds nothing, fix a failed search in two clicks,
 > and tell search which words to ignore; developers can set how search behaves in one place.
 
@@ -73,8 +73,7 @@ rejected: a search that was popular two years ago would top the list for ever.
   the period before.
 - Add synonym and Add rule from a no-result search, and a note once one exists.
 - A separate permission to view insights.
-- Deploying a site sets up its analytics, presets and search lists by itself, with no command to
-  run. Changes to a collection's fields still wait for a developer.
+- One setup command for every environment, which the guide tells sites to add to their deploy steps.
 - Stopwords travel in the existing export and import, and can be adopted from a hand-made list.
 
 **Out of scope**
@@ -132,8 +131,8 @@ rejected: a search that was popular two years ago would top the list for ever.
 
 **4. Developer sets up**
    1. The developer turns insights on for the collection and declares a preset in the config file.
-   2. They deploy. As the deploy finishes, the plugin creates the analytics behind insights and pushes
-      the preset, with no command to run. A field change waits for them to run it by hand.
+   2. They run the setup command, or let the deploy run it: the guide shows adding it to the site's
+      deploy steps. It creates the analytics behind insights and pushes the preset.
    3. They schedule the daily command beside the site's other scheduled tasks.
 
 **First run - the empty state.**
@@ -213,7 +212,7 @@ daily update (BR-17). Uninstall drops both tables (BR-7).
 | BR-20 | New permission `typesense-sync:viewInsights`, label *View search insights*. The Typesense nav item and the collections page show for either permission. Insights needs view. Stopwords, rules and synonyms need `manageRules`. The Add buttons show only to someone holding both. Every action checks its own permission and answers 403 otherwise. |
 | BR-21 | Search terms are visitors' own text: every one is escaped where it is shown, and used only as a prefill value, never as markup. |
 | BR-23 | **Typesense cannot be asked whether it records searches.** Without the server flags, 30.0 accepts analytics rules and events and records nothing, and `POST /config` answers success to any key (probed 5 Nov 2026). So when a collection's updates span two or more UTC days and none has found a search, Insights says "No searches have been recorded since <date>. The Typesense server may not have search analytics switched on." It never says analytics are off, and setup never reports them off. |
-| BR-24 | **After `craft up` the plugin applies the safe half of setup for every declared collection**: analytics rules (declared and insights), presets, and the rules, synonym and stopwords sets and their links. Schema alters, recreates and reindexes are never run. A collection whose schema is behind is named in the output: "Schema changes waiting: run typesense-sync/collections/apply". On by default, off with `applyOnUp => false`. It hooks Yii's `Controller::EVENT_AFTER_ACTION` on `UpController`, because Craft 5.11 fires no `up` event of its own. Unconfigured, unreachable or failing: one warning line and a log entry, and `craft up`'s exit code is never changed, so a Typesense outage cannot fail a deploy. |
+| BR-24 | **Nothing runs on `craft up`.** Setup is only ever `typesense-sync/collections/apply` (or `setup`), which already applies analytics rules (declared and insights), presets, and the sets and their links. The README shows adding it as a deploy step after `craft up`, and says an unreachable Typesense makes it exit 1, so a site chooses whether that fails its deploy. A hook on `up` was rejected (0.4): it would also run on every local and CI `up`, writing to a cluster that may be shared, and split apply into two paths. |
 | BR-25 | Before it reads counts, the daily update creates any missing insights rule or destination for that collection. It never changes or deletes a rule that exists, and it is skipped when `analytics.enabled` is off. |
 | BR-22 | Every new user-facing string goes through `Craft::t('typesense-sync', …)` and into the translations file. Log lines stay English. README and CHANGELOG `1.2.0` document every new config key (`ReadmeTest` enforces it). |
 
@@ -373,16 +372,15 @@ browser pass (task 5.1).
 | 5 | Undeclare the collection; `rules/prune <h> --confirm=<h>` | Its stopwords and counts deleted with its rules (BR-6) |
 *Success criterion: stopwords move between environments like rules, and old files keep working.*
 
-**TS-10 - Deploy sets itself up** - *covers BR-24, BR-25* - integration (console)
+**TS-10 - Insights rules repair themselves** - *covers BR-24, BR-25* - integration (console)
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Declare insights and a preset on a collection with no rules on the server; run `up` | Both insights rules, their destinations and the preset exist; sets linked |
-| 2 | Run `up` again | Nothing written (all in step) |
-| 3 | Set `applyOnUp => false`; delete the preset; run `up` | Preset still missing |
-| 4 | Delete one insights rule; run the daily update | Rule recreated before the counts are read |
+| 1 | Declare insights on a collection with no rules on the server; run `up` | No analytics rule created |
+| 2 | Run the daily update | Both insights rules and destinations exist before the counts are read |
+| 3 | Change one rule's limit in the dashboard; run the update | Left as it is |
 
-*Success criterion: a deploy leaves analytics, presets and search lists in step without a command.*
+*Success criterion: only commands write to Typesense, and a missing insights rule never stops the figures.*
 
 ### Negative and edge cases
 
@@ -405,14 +403,13 @@ browser pass (task 5.1).
 | TN-15 | Two editors add the same word at once | One row. The second save reports it already exists |
 | TN-16 | Insights opened twice when the last update is 25 hours old | One update job queued, not two. The page renders from Craft at once (BR-13) |
 | TN-17 | Count rows 401 days old when the update runs | Deleted. Rows 399 days old are kept (BR-17) |
-| TN-19 | `craft up` while Typesense is unreachable, or with the plugin unconfigured | One warning line; `up` exits 0 as it would have; nothing queued (BR-24) |
-| TN-20 | `craft up` with a field added in a formatter | Rules, presets and sets applied; the schema left alone and named in the output (BR-24) |
+| TN-19 | `craft up` with insights declared and no rules on the server | Nothing is written to Typesense; the rules appear at the next `collections/apply` or daily update (BR-24, BR-25) |
 | TN-21 | An insights rule deleted in the Typesense dashboard | The next daily update recreates it; an existing rule with other settings is left alone (BR-25) |
 | TN-18 | Uninstall | Both new tables dropped. Typesense sets, presets and insights rules untouched (BR-7) |
 
 ### Automated checks
 
-All of TS-1 to TS-10 and TN-1 to TN-21 run in `composer check` (unit + integration), except TN-1's
+All of TS-1 to TS-10, TN-1 to TN-19 and TN-21 run in `composer check` (unit + integration), except TN-1's
 help text and the visual checks, which are the craft5 browser pass (B5 #4). BR-22 is enforced by the
 existing `TranslationsTest` and `ReadmeTest`. Test hooks the build adds:
 
@@ -433,7 +430,6 @@ existing `TranslationsTest` and `ReadmeTest`. Test hooks the build adds:
 | 1.1 export files | BR-5 adds a key. A 1.1 file must import unchanged |
 | Declared analytics rules and counters | Insights add generated rules to the same diff and apply. Existing rules must not read as unmanaged or be removed |
 | The existing permission | `manageRules` holders must keep every screen they had, and the nav item must not disappear for them |
-| `craft up` on every site | BR-24 runs inside it. A throw or a non-zero exit there fails a Servd deploy, so the handler must swallow and log everything |
 | Upgrade from 1.1.0 | The new migration on a site with rules rows; schemaVersion 1.2.0 |
 
 ---
@@ -485,11 +481,9 @@ in flight at once.
 - [ ] **3.2 The daily update** - new `src/services/Insights.php` (update, periodCounts, lastUpdated),
       `src/jobs/UpdateInsights.php`, `src/console/controllers/InsightsController.php`
       Rules: BR-12 to BR-17 · Verify: B5 #1, TS-5, TN-7, TN-8, TN-9, TN-12, TN-14
-- [ ] **3.3 Apply on up** - `src/TypesenseSync.php` (class-level `Controller::EVENT_AFTER_ACTION` on
-      `craft\console\controllers\UpController`), a `safeApply()` on the apply path shared with
-      `collections/apply` (rules, presets, analytics; schema diff report only), `Settings` (`applyOnUp`),
-      self-heal in `Insights::update()`
-      Rules: BR-24, BR-25 · Verify: B5 #1, TS-10, TN-19, TN-20, TN-21
+- [ ] **3.3 Self-repair and the deploy step** - `Insights::update()` (create missing insights rules
+      before reading; never change one), README deploy-step section
+      Rules: BR-24, BR-25 · Verify: B5 #1, TS-10, TN-19, TN-21
 - [ ] **4.1 Permission** - `TypesenseSync.php` (`PERMISSION_INSIGHTS`, nav for either permission),
       `src/web/SectionController.php` (per-controller permission, not one for all)
       Rules: BR-20 · Verify: B5 #1, TS-7, TN-11, regression row 5
@@ -555,8 +549,6 @@ of the machinery those notes describe, and the notes hold its traps.
 8. `src/models/CollectionConfig.php` (`KEYS`, `SEARCH_KEYS`) and `src/models/Settings.php`
    (`ANALYTICS_KEYS` :35, `getProblems()` ~:652).
 9. `src/TypesenseSync.php` - permission :71/:136, URL rules :151-162, `sectionNavItem()` :175.
-   For BR-24: `vendor/craftcms/cms/src/console/controllers/UpController.php` (no events of its own in
-   5.11; `actionIndex` :54) and `yii\base\Controller::EVENT_AFTER_ACTION`.
 10. `vendor/typesense/typesense-php/src/` - the stopwords and presets classes (confirm the names in 1.2).
 11. Tests: `tests/integration/RulesTest.php`, `RulesConsoleTest.php`, `UtilityTest.php` (web-controller
     pattern), the analytics tests (the flush pattern), `tests/Support/TestCollections.php`.
@@ -578,16 +570,13 @@ of the machinery those notes describe, and the notes hold its traps.
   The page queues the job and renders from Craft.
 - **Do not delete a preset, stopwords set or analytics rule the plugin does not own** - only the
   `<alias>_…` names it declares. Anything else under the prefix is listed, never removed.
-- **Do not alter, recreate or reindex a collection from the `up` hook** - it runs on every deploy
-  before traffic, and a rebuild there can leave search empty or a deploy hanging. Report the change and
-  leave it to `collections/apply`.
-- **Do not let the `up` hook throw or set an exit code** - Servd fails the deploy on a non-zero
-  `craft up`, so a Typesense outage would block every release.
+- **Do not hook `craft up`** - it runs on every developer's machine and in CI too, so it would write to
+  a cluster other environments share; setup stays an explicit command (BR-24).
 - **Do not name St Monica or any site in `src/`** - B5 #2 fails.
 
 ## B4. Definition of done
 
-- [ ] Every AC in §7 passes; TS-1 to TS-10 and TN-1 to TN-21 automated where §7 says so
+- [ ] Every AC in §7 passes; TS-1 to TS-10, TN-1 to TN-19 and TN-21 automated where §7 says so
 - [ ] Every BR in §5 is enforced; BR-3, BR-14 and BR-20 are mutation-checked
 - [ ] The test hooks in §7 exist
 - [ ] The regression checks in §7 pass, including the upgrade from 1.1.0
@@ -633,6 +622,7 @@ docker compose run --rm php composer validate --strict --no-plugins
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-11-05 | 0.4 | Sam: setup stays the `collections/apply` command, no `up` hook. BR-24 rewritten (README deploy step); BR-25 self-repair kept; TS-10 rewritten, TN-20 and the `up` regression row removed, task 3.3, B2, B3 | Claude, with Sam Birch |
 | 2026-11-05 | 0.3 | Automatic setup on deploy (Sam): BR-24 safe apply after `craft up`, on by default; BR-25 daily update recreates missing insights rules; §2, journey 4, TS-10, TN-19 to TN-21, task 3.3, B2, B3, regression row | Claude, with Sam Birch |
 | 2026-11-05 | 0.2 | Appendix A row 1 closed: Sam confirmed analytics is on for St Monica's `prod_CONTENT` (5 Nov) | Sam Birch |
 | 2026-11-05 | 0.2 | BR-23: a server without analytics accepts rules and records nothing, so Insights infers "may not be recording" after two days; §3 empty state, TN-5, TS-8 step 5, task 4.2 | Claude |
