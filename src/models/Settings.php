@@ -32,7 +32,12 @@ class Settings extends Model
     /**
      * Keys the `analytics` array may carry.
      */
-    public const ANALYTICS_KEYS = ['enabled', 'eventsKey', 'ignoreQueries', 'rules'];
+    public const ANALYTICS_KEYS = ['enabled', 'eventsKey', 'ignoreQueries', 'insightsLimit', 'rules'];
+
+    /**
+     * How many searches each insights rule keeps when `analytics.insightsLimit` is not set.
+     */
+    public const DEFAULT_INSIGHTS_LIMIT = 1000;
 
     /**
      * Connection settings that accept `$ENV_VAR` references and are stored unresolved.
@@ -124,8 +129,8 @@ class Settings extends Model
     public array $sources = [];
 
     /**
-     * Analytics declarations — `enabled`, `eventsKey`, `ignoreQueries`, `rules` — read through
-     * getAnalyticsRules(). File only.
+     * Analytics declarations — `enabled`, `eventsKey`, `ignoreQueries`, `insightsLimit`, `rules` —
+     * read through getAnalyticsRules(). File only.
      *
      * @var array<string, mixed>
      */
@@ -301,6 +306,7 @@ class Settings extends Model
                 'excludeFields' => array_map('strval', (array)($search['excludeFields'] ?? [])),
                 'presets' => is_array($config['presets'] ?? null) ? $config['presets'] : [],
                 'preset' => is_string($search['preset'] ?? null) && $search['preset'] !== '' ? $search['preset'] : null,
+                'insights' => ($config['insights'] ?? false) === true,
             ]);
         }
 
@@ -314,7 +320,7 @@ class Settings extends Model
 
     /**
      * Whether analytics is on: declared, not switched off by `analytics.enabled`, and with at
-     * least one enabled rule (BR-21).
+     * least one enabled rule, declared or from a collection's `insights` (BR-21, BR-11).
      */
     public function isAnalyticsEnabled(): bool
     {
@@ -322,22 +328,44 @@ class Settings extends Model
     }
 
     /**
-     * The enabled analytics rules whose collection is declared, by handle. Empty when analytics
-     * is switched off, so callers need only one check.
+     * Whether `analytics.enabled` leaves analytics on. True unless set false, whatever is declared.
+     */
+    public function isAnalyticsSwitchedOn(): bool
+    {
+        return (bool)($this->analytics['enabled'] ?? true);
+    }
+
+    /**
+     * How many searches each insights rule keeps (`analytics.insightsLimit`). A value that is not
+     * a whole number of at least 1 falls back to the default; getProblems() names it.
+     */
+    public function getInsightsLimit(): int
+    {
+        $limit = $this->analytics['insightsLimit'] ?? self::DEFAULT_INSIGHTS_LIMIT;
+
+        return is_int($limit) && $limit >= 1 ? $limit : self::DEFAULT_INSIGHTS_LIMIT;
+    }
+
+    /**
+     * The enabled analytics rules whose collection is declared: the declared ones by handle, then
+     * the two insights rules of each collection with `insights: true`, keyed by
+     * AnalyticsRule::insightsKey() (BR-11). A declared rule using an insights handle is left out
+     * and named by getProblems(). Empty when analytics is switched off, so callers need only one
+     * check.
      *
      * @return array<string, AnalyticsRule>
      */
     public function getAnalyticsRules(): array
     {
-        if (!(bool)($this->analytics['enabled'] ?? true) || !is_array($this->analytics['rules'] ?? null)) {
+        if (!$this->isAnalyticsSwitchedOn()) {
             return [];
         }
 
         $collections = $this->getCollectionConfigs();
         $rules = [];
 
-        foreach ($this->analytics['rules'] as $handle => $config) {
-            if (!is_string($handle) || !is_array($config)) {
+        foreach (is_array($this->analytics['rules'] ?? null) ? $this->analytics['rules'] : [] as $handle => $config) {
+            if (!is_string($handle) || !is_array($config) || isset(AnalyticsRule::INSIGHTS_RULES[$handle])) {
                 continue;
             }
 
@@ -345,6 +373,34 @@ class Settings extends Model
 
             if ($rule->enabled && in_array($rule->type, AnalyticsRule::TYPES, true) && isset($collections[$rule->collection])) {
                 $rules[$handle] = $rule;
+            }
+        }
+
+        return $rules + $this->getInsightsRules();
+    }
+
+    /**
+     * The two insights rules of each collection with `insights: true`, or of one collection,
+     * keyed by AnalyticsRule::insightsKey(). Empty when analytics is switched off.
+     *
+     * @return array<string, AnalyticsRule>
+     */
+    public function getInsightsRules(?string $collection = null): array
+    {
+        if (!$this->isAnalyticsSwitchedOn()) {
+            return [];
+        }
+
+        $limit = $this->getInsightsLimit();
+        $rules = [];
+
+        foreach ($this->getCollectionConfigs() as $handle => $config) {
+            if (!$config->insights || ($collection !== null && $handle !== $collection)) {
+                continue;
+            }
+
+            foreach (array_keys(AnalyticsRule::INSIGHTS_RULES) as $ruleHandle) {
+                $rules[AnalyticsRule::insightsKey($handle, $ruleHandle)] = AnalyticsRule::forInsights($handle, $ruleHandle, $limit);
             }
         }
 
@@ -659,6 +715,13 @@ class Settings extends Model
                 $errors[] = Craft::t('typesense-sync', 'Collection "{handle}" sets an unknown search key "{key}".', ['handle' => $handle, 'key' => $key]);
             }
 
+            if (array_key_exists('insights', $config) && !is_bool($config['insights'])) {
+                $errors[] = Craft::t('typesense-sync', 'Collection "{handle}" sets "insights" to something other than true or false.', ['handle' => $handle]);
+            } elseif (($config['insights'] ?? false) === true && !$this->isAnalyticsSwitchedOn()) {
+                // BR-11: the rules behind insights are analytics rules.
+                $errors[] = Craft::t('typesense-sync', 'Collection "{handle}" turns insights on, but "analytics.enabled" is off, so nothing is recorded. Switch analytics on, or insights off.', ['handle' => $handle]);
+            }
+
             if (array_key_exists('presets', $config) && !is_array($config['presets'])) {
                 $errors[] = Craft::t('typesense-sync', 'Collection "{handle}" sets "presets" to something other than a map of presets.', ['handle' => $handle]);
             }
@@ -731,11 +794,13 @@ class Settings extends Model
             $errors[] = Craft::t('typesense-sync', 'Analytics sets an unknown key "{key}".', ['key' => $key]);
         }
 
-        if (!array_key_exists('rules', $this->analytics)) {
-            return $errors;
+        if (array_key_exists('insightsLimit', $this->analytics) && (!is_int($this->analytics['insightsLimit']) || $this->analytics['insightsLimit'] < 1)) {
+            $errors[] = Craft::t('typesense-sync', 'Analytics "insightsLimit" must be a whole number of at least 1.');
         }
 
-        if (!is_array($this->analytics['rules'])) {
+        $rules = $this->analytics['rules'] ?? [];
+
+        if (!is_array($rules)) {
             $errors[] = Craft::t('typesense-sync', 'Analytics "rules" must be an array keyed by a handle.');
 
             return $errors;
@@ -750,9 +815,16 @@ class Settings extends Model
         $liveNames = self::liveNamesOf($collections);
         $destinations = [];
 
-        foreach ($this->analytics['rules'] as $handle => $config) {
+        foreach ($rules as $handle => $config) {
             if (!is_string($handle) || !is_array($config)) {
                 $errors[] = Craft::t('typesense-sync', 'Analytics rule "{handle}" must be an array keyed by a handle.', ['handle' => (string)$handle]);
+                continue;
+            }
+
+            // TN-13: the plugin owns these names on every collection, and deletes them when
+            // insights are off, so a declared rule using one would be deleted too.
+            if (isset(AnalyticsRule::INSIGHTS_RULES[$handle])) {
+                $errors[] = Craft::t('typesense-sync', 'Analytics rule "{handle}" uses a handle reserved for insights; rename it, or set "insights" => true on its collection instead.', ['handle' => $handle]);
                 continue;
             }
 
@@ -823,6 +895,32 @@ class Settings extends Model
             }
 
             $destinations[$destination] = $handle;
+        }
+
+        // The insights rules' derived destinations must be their own too.
+        foreach ($this->getInsightsRules() as $key => $rule) {
+            if (!isset($liveNames[$rule->collection])) {
+                continue;
+            }
+
+            $destination = $rule->getDestination($liveNames[$rule->collection]);
+
+            if (in_array($destination, $liveNames, true)) {
+                $errors[] = Craft::t('typesense-sync', 'Analytics rule "{handle}" aggregates into "{destination}", which is a declared collection.', [
+                    'handle' => $key,
+                    'destination' => $destination,
+                ]);
+            }
+
+            if (isset($destinations[$destination])) {
+                $errors[] = Craft::t('typesense-sync', 'Analytics rules "{first}" and "{handle}" both aggregate into "{destination}".', [
+                    'first' => $destinations[$destination],
+                    'handle' => $key,
+                    'destination' => $destination,
+                ]);
+            }
+
+            $destinations[$destination] = $key;
         }
 
         return $errors;

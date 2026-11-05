@@ -640,9 +640,49 @@ in flight at once.
       `UtilityTest` +1. **Mutation-checked (BR-10):** dropping the embed fails both search tests;
       embedding only a named preset fails "an empty embedded preset still shuts the request out".
       B5 #1 green on 8.2 + 8.4: 303 unit + 182 integration; #2 no output; #3 valid.
-- [ ] **3.1 Insights rules** - `CollectionConfig` (`insights`), `Settings` (`analytics.insightsLimit`),
+- [x] **3.1 Insights rules** - `CollectionConfig` (`insights`), `Settings` (`analytics.insightsLimit`),
       `src/services/Analytics.php` (generated rules beside the declared ones; reserved handles)
       Rules: BR-11 · Verify: B5 #1, TS-5 steps 1-2, TN-5, TN-6, TN-13, regression row 4
+      *As built (5 Nov 2026):* `CollectionConfig::$insights` (only `true` turns it on) and
+      `analytics.insightsLimit` (`Settings::getInsightsLimit()`, `DEFAULT_INSIGHTS_LIMIT` 1000, a
+      bad value falls back). **The generated rules are ordinary `AnalyticsRule`s**
+      (`AnalyticsRule::forInsights()`, handles `INSIGHTS_POPULAR` / `INSIGHTS_NO_HITS`, map
+      `INSIGHTS_RULES`, `isInsights()`), so the server name and destination derive as for a declared
+      rule: `<live name>_insights_popular` / `_insights_nohits`. **They are keyed
+      `<collection>.insights_popular`** (`AnalyticsRule::insightsKey()`) in
+      `Settings::getAnalyticsRules()`, after the declared ones: every insights collection has the same
+      two handles, and a dot cannot appear in a declared handle. That key is the `handle` in
+      `diff()`, apply's lines, `report()` and the utility's `data-analytics-rule`.
+      `Settings::getInsightsRules(?collection)` returns just the two, which is what 3.2 reads;
+      `isAnalyticsSwitchedOn()` is `analytics.enabled` alone. Insights alone turn analytics on
+      (`isAnalyticsEnabled()`), with no `rules` key needed. **Problems:** `insights` not a bool;
+      insights on with `analytics.enabled` false (BR-11, nothing generated); `insightsLimit` not an
+      int ≥ 1; **TN-13** a declared rule using either handle (left out of `getAnalyticsRules()`, so
+      never applied, never retired); a generated destination equal to a declared collection's live
+      name or to another rule's destination. **TN-6 "removed at apply":** the plugin owns
+      `<live name>_insights_*` on every declared collection (TN-13 reserves the handles), so
+      `apply()` deletes those of a declared collection with insights off (`ACTION_RETIRE`, "Deleted
+      … insights are off for this collection.", a dry run "Would delete …") and keeps the
+      destinations, as `remove` does. `diff()` lists them as `retired` (server names, not in
+      `unmanaged`); `analytics/status` prints them, the utility shows `data-ts-retired-insights` and
+      the apply hint. `Analytics::hasRetired()` (asks the server only when a declared collection has
+      insights off; unreachable reads as nothing) lets `analytics/apply`, `analytics/status`, setup
+      and the utility run when insights were the only analytics. A collection taken out of config
+      altogether leaves its rules unmanaged, never deleted (B3). **TN-5:** nothing here claims
+      analytics on or off - apply and setup succeed against a server without the flags (profile
+      Traps); the BR-23 message is 4.2's, and the test container cannot run without the flags.
+      **TS-5 step 2** is shown up to the destinations (`report()` on each key); the counts table is
+      3.2's. **For 3.3 - BR-24's premise is false today:** `collections/apply` applies presets but
+      not analytics rules; only `setup` and `analytics/apply` do. 3.3 must wire `applyRules()` into
+      `collections/apply` (after presets, so a counter's field exists) or reword BR-24 and TS-10.
+      README: `insights`, `insightsLimit` and the reserved handles (ReadmeTest; 5.1 writes the
+      section). 8 new strings. Tests: unit `AnalyticsTest` +6 (two rules and their payloads, the
+      limit, insights alone, two collections, switched off, TN-13, malformed values, destination
+      collisions); integration `AnalyticsTest` +4 (TS-5 step 1 + recording through setup with
+      `insightsLimit` 50; regression row 4 - declared rules byte-identical, none unmanaged, utility,
+      `remove` takes both kinds; TN-6 with insights the only analytics - status, utility, dry run,
+      only the insights rules deleted and never a hand-made one, destinations kept; setup retires).
+      B5 #1 green on 8.2 + 8.4: 309 unit + 186 integration; #2 no output; #3 valid.
 - [ ] **3.2 The daily update** - new `src/services/Insights.php` (update, periodCounts, lastUpdated),
       `src/jobs/UpdateInsights.php`, `src/console/controllers/InsightsController.php`
       Rules: BR-12 to BR-17 · Verify: B5 #1, TS-5, TN-7, TN-8, TN-9, TN-12, TN-14

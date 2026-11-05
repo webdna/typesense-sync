@@ -135,6 +135,110 @@ class AnalyticsTest extends Unit
         $this->assertStringStartsWith('The analytics events key is the admin API key.', $problems[0] ?? '');
     }
 
+    // Insights rules (BR-11) -------------------------------------------------------------------
+
+    public function testInsightsDeclareTwoRulesBesideTheDeclaredOnes(): void
+    {
+        $settings = $this->settings(collection: ['insights' => true]);
+        $rules = $settings->getAnalyticsRules();
+
+        $this->assertSame([], $settings->getProblems([]));
+        $this->assertSame(['popular', 'views', 'content.insights_popular', 'content.insights_nohits'], array_keys($rules), 'the declared rules keep their handles');
+        $this->assertSame([
+            'name' => 't_content_insights_popular',
+            'type' => 'popular_queries',
+            'collection' => 't_content',
+            'event_type' => 'search',
+            'params' => ['destination_collection' => 't_content_insights_popular', 'limit' => 1000],
+        ], $rules['content.insights_popular']->getPayload('t_content'));
+        $this->assertSame([
+            'name' => 't_content_insights_nohits',
+            'type' => 'nohits_queries',
+            'collection' => 't_content',
+            'event_type' => 'search',
+            'params' => ['destination_collection' => 't_content_insights_nohits', 'limit' => 1000],
+        ], $rules['content.insights_nohits']->getPayload('t_content'));
+        $this->assertTrue($rules['content.insights_nohits']->isInsights());
+        $this->assertFalse($rules['popular']->isInsights());
+        $this->assertSame(['content.insights_popular', 'content.insights_nohits'], array_keys($settings->getInsightsRules('content')));
+        $this->assertSame([], $settings->getInsightsRules('other'));
+
+        $limited = $this->settings(collection: ['insights' => true], analytics: ['insightsLimit' => 250]);
+        $this->assertTrue($limited->isAnalyticsEnabled(), 'insights alone turn analytics on');
+        $this->assertSame([], $limited->getProblems([]));
+        $this->assertSame(250, $limited->getAnalyticsRules()['content.insights_popular']->limit, 'analytics.insightsLimit');
+
+        $this->assertSame(['popular', 'views'], array_keys($this->settings(collection: ['insights' => false])->getAnalyticsRules()));
+    }
+
+    public function testTwoInsightsCollectionsGetRulesOfTheirOwn(): void
+    {
+        $settings = new Settings([
+            'collectionPrefix' => 't_',
+            'collections' => ['content' => ['insights' => true], 'people' => ['insights' => true]],
+            'analytics' => [],
+        ]);
+        $rules = $settings->getAnalyticsRules();
+
+        $this->assertCount(4, $rules);
+        $this->assertSame('t_people_insights_popular', $rules['people.insights_popular']->getPayload('t_people')['name']);
+        $this->assertSame('t_content_insights_popular', $rules['content.insights_popular']->getDestination('t_content'));
+    }
+
+    public function testInsightsNeedAnalyticsSwitchedOn(): void
+    {
+        $settings = $this->settings(collection: ['insights' => true], analytics: ['enabled' => false] + $this->analytics());
+
+        $this->assertSame([], $settings->getAnalyticsRules(), 'switched off declares nothing');
+        $this->assertFalse($settings->isAnalyticsEnabled());
+        $this->assertContains('Collection "content" turns insights on, but "analytics.enabled" is off, so nothing is recorded. Switch analytics on, or insights off.', $settings->getProblems([]));
+        $this->assertSame([], $this->settings(collection: ['insights' => false], analytics: ['enabled' => false])->getProblems([]), 'insights off: nothing to say');
+    }
+
+    public function testADeclaredRuleMayNotUseAnInsightsHandle(): void
+    {
+        // TN-13.
+        $settings = $this->settings(analytics: $this->analytics([
+            'insights_popular' => ['type' => 'popular_queries', 'collection' => 'content'],
+            'insights_nohits' => ['type' => 'nohits_queries', 'collection' => 'content'],
+        ]));
+        $problems = $settings->getProblems([]);
+
+        foreach (['insights_popular', 'insights_nohits'] as $handle) {
+            $this->assertContains('Analytics rule "' . $handle . '" uses a handle reserved for insights; rename it, or set "insights" => true on its collection instead.', $problems);
+        }
+
+        $this->assertSame(['popular', 'views'], array_keys($settings->getAnalyticsRules()), 'never applied, so never deleted with insights');
+    }
+
+    public function testMalformedInsightsSettings(): void
+    {
+        $this->assertContains(
+            'Collection "content" sets "insights" to something other than true or false.',
+            $this->settings(collection: ['insights' => 'yes'])->getProblems([]),
+        );
+        $this->assertSame([], $this->settings(collection: ['insights' => 'yes'])->getInsightsRules(), 'only true turns insights on');
+
+        foreach ([0, -5, '500', 2.5] as $limit) {
+            $settings = $this->settings(collection: ['insights' => true], analytics: ['insightsLimit' => $limit]);
+            $this->assertContains('Analytics "insightsLimit" must be a whole number of at least 1.', $settings->getProblems([]), var_export($limit, true));
+            $this->assertSame(1000, $settings->getInsightsLimit(), 'falls back to the default');
+        }
+    }
+
+    public function testInsightsDestinationsMustBeTheirOwn(): void
+    {
+        $settings = new Settings([
+            'collectionPrefix' => 't_',
+            'collections' => ['content' => ['insights' => true], 'log' => ['name' => 't_content_insights_nohits']],
+            'analytics' => ['rules' => ['popular' => ['type' => 'popular_queries', 'collection' => 'content', 'destination' => 't_content_insights_popular']]],
+        ]);
+        $problems = $settings->getProblems([]);
+
+        $this->assertContains('Analytics rule "content.insights_nohits" aggregates into "t_content_insights_nohits", which is a declared collection.', $problems);
+        $this->assertContains('Analytics rules "popular" and "content.insights_popular" both aggregate into "t_content_insights_popular".', $problems);
+    }
+
     // Counters (BR-14) -------------------------------------------------------------------------
 
     public function testACounterRulesFieldIsCarriedThroughEveryWrite(): void

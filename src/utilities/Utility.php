@@ -119,24 +119,24 @@ class Utility extends BaseUtility
      * is declared. Read-only: rules are applied from the console (`analytics/apply`), where the
      * events key they may need is also made.
      *
-     * @return array{rules: list<array<string, mixed>>, unmanaged: string[], error: string|null}|null
+     * @return array{rules: list<array<string, mixed>>, retired: string[], unmanaged: string[], error: string|null}|null
      */
     private static function describeAnalytics(): ?array
     {
         $plugin = TypesenseSync::getInstance();
         assert($plugin !== null);
 
-        if (!$plugin->analytics->isEnabled()) {
+        if (!$plugin->analytics->isEnabled() && !$plugin->analytics->hasRetired()) {
             return null;
         }
 
         try {
             $diff = $plugin->analytics->diff();
 
-            return ['rules' => array_values($diff['rules']), 'unmanaged' => $diff['unmanaged'], 'error' => null];
+            return ['rules' => array_values($diff['rules']), 'retired' => $diff['retired'], 'unmanaged' => $diff['unmanaged'], 'error' => null];
         } catch (Throwable $e) {
             // A server without analytics switched on refuses the read; say so on the page.
-            return ['rules' => [], 'unmanaged' => [], 'error' => $e->getMessage()];
+            return ['rules' => [], 'retired' => [], 'unmanaged' => [], 'error' => $e->getMessage()];
         }
     }
 

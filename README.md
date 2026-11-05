@@ -215,6 +215,7 @@ control panel value.
 | `schema` | `[]` | Typesense field definitions added to whatever the formatters declare, e.g. a field another process writes. |
 | `counters` | `[]` | Field names whose values are read from the live collection and kept through every reindex. |
 | `presets` | `[]` | Named search settings, handle => Typesense search parameters, e.g. `['default' => ['query_by' => 'title,body', 'query_by_weights' => '3,1', 'per_page' => 12]]`. Each is pushed as `<live name>_<handle>` by `collections/apply` and setup. A preset may not set `collection`, `q`, `filter_by`, `exclude_fields`, `expires_at`, `stopwords`, `preset` or `searches`, and each value is a single value. |
+| `insights` | `false` | Declares the two analytics rules behind search insights, `insights_popular` and `insights_nohits`, each with its own destination and keeping `analytics.insightsLimit` searches. Applied, reported and removed like declared rules; needs `analytics.enabled`. Switched back off, `analytics/apply` deletes the two rules and keeps their destinations. |
 | `search` | | What every scoped key for this collection is limited to: |
 | `search.publicationWindow` | `true` | Only documents with `postDate <= now` and `expiryDate > now`. |
 | `search.excludeFields` | `[]` | Fields a search with this collection's keys never returns, whatever the browser asks. |
@@ -417,7 +418,8 @@ php craft typesense-sync/analytics/report --limit=20
 | `enabled` | `true` | Switches analytics off on an environment without touching the rules. |
 | `eventsKey` | `''` | *env.* An events-only key, needed by counter rules. Must not be the admin key. |
 | `ignoreQueries` | `['*', '']` | Queries never recorded. |
-| `rules` | `[]` | Keyed by handle. |
+| `insightsLimit` | `1000` | How many searches each insights rule keeps. |
+| `rules` | `[]` | Keyed by handle. `insights_popular` and `insights_nohits` are reserved for a collection's `insights`. |
 
 | Rule key | Default | |
 |---|---|---|

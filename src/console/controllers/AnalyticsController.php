@@ -45,7 +45,7 @@ class AnalyticsController extends Controller
             return ExitCode::CONFIG;
         }
 
-        if (!$this->declared()) {
+        if (!$this->declared(true)) {
             return ExitCode::OK;
         }
 
@@ -74,6 +74,12 @@ class AnalyticsController extends Controller
             };
         }
 
+        if ($diff['retired'] !== []) {
+            $this->stdout("\n" . Craft::t('typesense-sync', 'Insights rules of collections with insights off, which apply deletes: {names}', [
+                'names' => implode(', ', $diff['retired']),
+            ]) . "\n", Console::FG_YELLOW);
+        }
+
         if ($diff['unmanaged'] !== []) {
             $this->stdout("\n" . Craft::t('typesense-sync', 'Rules on this server not declared here (left alone): {names}', [
                 'names' => implode(', ', $diff['unmanaged']),
@@ -97,7 +103,7 @@ class AnalyticsController extends Controller
             return ExitCode::CONFIG;
         }
 
-        if (!$this->declared()) {
+        if (!$this->declared(true)) {
             return ExitCode::OK;
         }
 
@@ -221,12 +227,15 @@ class AnalyticsController extends Controller
     }
 
     /**
-     * Whether any rule is declared and enabled; says so when none is. Not a failure: an
-     * environment may switch analytics off.
+     * Whether any rule is declared and enabled, or, with `$orRetired`, an insights rule is left
+     * to delete (TN-6); says so when none is. Not a failure: an environment may switch analytics
+     * off.
      */
-    private function declared(): bool
+    private function declared(bool $orRetired = false): bool
     {
-        if (self::plugin()->analytics->isEnabled()) {
+        $analytics = self::plugin()->analytics;
+
+        if ($analytics->isEnabled() || ($orRetired && $analytics->hasRetired())) {
             return true;
         }
 

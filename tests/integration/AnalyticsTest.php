@@ -279,12 +279,138 @@ class AnalyticsTest extends Unit
         $this->assertStringNotContainsString('data-ts-section="analytics"', Utility::contentHtml());
     }
 
+    // Insights rules (BR-11) -----------------------------------------------------------------------
+
+    public function testInsightsRulesAreMadeBySetupAndRecordSearches(): void
+    {
+        // TS-5 step 1, and the half of step 2 this task can show: the two rules record, each into
+        // its own destination. The counts table is the daily update's (task 3.2).
+        $this->saveEntry('Harbour opens');
+        $this->useSettings($this->settings(analytics: ['insightsLimit' => 50], content: ['insights' => true]));
+
+        $setup = $this->command('setup');
+        $this->assertSame(ExitCode::OK, $setup['exit'], $setup['err']);
+        $this->assertStringContainsString('content.insights_popular: Created collection ' . $this->prefix . 'content_insights_popular.', $setup['out']);
+        $this->assertStringContainsString('content.insights_nohits: Created collection ' . $this->prefix . 'content_insights_nohits.', $setup['out']);
+        $this->assertSame([$this->prefix . 'content_insights_nohits', $this->prefix . 'content_insights_popular'], $this->ruleNames());
+        $this->assertSame('nohits_queries', $this->liveRule('insights_nohits')['type'] ?? null);
+        $this->assertSame(50, $this->liveRule('insights_popular')['params']['limit'] ?? null, 'analytics.insightsLimit');
+
+        foreach (['harbour', 'harbour', 'zzqxv'] as $query) {
+            $this->admin->collections[$this->prefix . 'content']->documents->search(['q' => $query, 'query_by' => 'title']);
+        }
+
+        $analytics = $this->plugin->analytics;
+        $this->waitFor(fn() => $analytics->report('content.insights_popular') !== [] && $analytics->report('content.insights_nohits') !== []);
+        $this->assertContains('harbour', array_column($analytics->report('content.insights_popular'), 'q'));
+        $this->assertSame(['zzqxv'], array_column($analytics->report('content.insights_nohits'), 'q'));
+
+        $again = $this->command('analytics/apply');
+        $this->assertSame(ExitCode::OK, $again['exit'], $again['err']);
+        $this->assertSame(2, substr_count($again['out'], 'is up to date'));
+    }
+
+    public function testInsightsRulesSitBesideDeclaredRulesWithoutDisturbingThem(): void
+    {
+        // Regression row 4: the declared rules neither read as unmanaged nor change.
+        $this->command('collections/apply');
+        $this->command('analytics/apply');
+        $declared = array_map(fn(string $handle) => $this->liveRule($handle), ['popular', 'noHits', 'views']);
+
+        $this->useSettings($this->settings(content: ['insights' => true]));
+        $run = $this->command('analytics/apply');
+        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
+        $this->assertSame(3, substr_count($run['out'], 'is up to date'), 'the declared rules are untouched');
+        $this->assertSame(2, substr_count($run['out'], 'Created ' . $this->prefix . 'content_insights_'));
+        $this->assertSame($declared, array_map(fn(string $handle) => $this->liveRule($handle), ['popular', 'noHits', 'views']));
+
+        $diff = $this->plugin->analytics->diff();
+        $this->assertSame([], $diff['unmanaged']);
+        $this->assertSame([], $diff['retired']);
+        $this->assertSame(
+            ['popular' => 'ok', 'noHits' => 'ok', 'views' => 'ok', 'content.insights_popular' => 'ok', 'content.insights_nohits' => 'ok'],
+            array_column($diff['rules'], 'state', 'handle'),
+        );
+
+        Craft::$app->getView()->setTemplateMode(View::TEMPLATE_MODE_CP);
+        $html = Utility::contentHtml();
+        $this->assertSame(5, substr_count($html, 'data-ts-analytics="ok"'));
+        $this->assertStringContainsString('data-analytics-rule="content.insights_popular"', $html);
+        $this->assertStringNotContainsString('not declared here', $html);
+
+        $remove = $this->command('analytics/remove');
+        $this->assertSame(ExitCode::OK, $remove['exit'], $remove['err']);
+        $this->assertSame([], $this->ruleNames(), 'removed exactly like declared rules');
+    }
+
+    public function testSwitchingInsightsOffDeletesTheirRulesAtApplyAndKeepsTheHistory(): void
+    {
+        // TN-6, with insights the only analytics declared: nothing else would make apply run.
+        $this->command('collections/apply');
+        $this->useSettings($this->settings(analytics: [], content: ['insights' => true]));
+        $this->assertSame(ExitCode::OK, $this->command('analytics/apply')['exit']);
+        $foreign = $this->prefix . 'content_handmade';
+        $this->admin->analytics->rules()[$foreign]->update([
+            'name' => $foreign,
+            'type' => 'popular_queries',
+            'collection' => $this->prefix . 'content',
+            'event_type' => 'search',
+            'params' => ['destination_collection' => $this->prefix . 'content_insights_popular', 'limit' => 10],
+        ]);
+
+        $this->useSettings($this->settings(analytics: [], content: ['insights' => false]));
+        $this->assertFalse($this->plugin->analytics->isEnabled());
+        $this->assertTrue($this->plugin->analytics->hasRetired());
+
+        $status = $this->command('analytics/status');
+        $this->assertSame(ExitCode::OK, $status['exit'], $status['err']);
+        $this->assertStringContainsString('which apply deletes: ' . $this->prefix . 'content_insights_popular, ' . $this->prefix . 'content_insights_nohits', $status['out']);
+        $this->assertStringContainsString('(left alone): ' . $foreign, $status['out']);
+
+        Craft::$app->getView()->setTemplateMode(View::TEMPLATE_MODE_CP);
+        $html = Utility::contentHtml();
+        $this->assertStringContainsString('data-ts-retired-insights', $html);
+        $this->assertStringContainsString('typesense-sync/analytics/apply', $html);
+
+        $dry = $this->command('analytics/apply', ['dryRun' => true]);
+        $this->assertStringContainsString('Would delete ' . $this->prefix . 'content_insights_popular: insights are off', $dry['out']);
+        $this->assertCount(3, $this->ruleNames(), 'a dry run deletes nothing');
+
+        $run = $this->command('analytics/apply');
+        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
+        $this->assertStringContainsString('Deleted ' . $this->prefix . 'content_insights_nohits: insights are off', $run['out']);
+        $this->assertSame([$foreign], $this->ruleNames(), 'only the insights rules, never a rule made by hand');
+
+        foreach (['insights_popular', 'insights_nohits'] as $handle) {
+            $this->admin->collections[$this->prefix . 'content_' . $handle]->retrieve();
+            $this->addToAssertionCount(1); // the history is kept: retrieve() would throw otherwise
+        }
+
+        $this->assertFalse($this->plugin->analytics->hasRetired());
+        $this->assertStringContainsString('No analytics rules are declared', $this->command('analytics/apply')['out'], 'nothing left to do');
+        $this->assertNull(Utility::variables()['analytics']);
+    }
+
+    public function testSetupDeletesTheRulesOfInsightsSwitchedOff(): void
+    {
+        $this->useSettings($this->settings(content: ['insights' => true]));
+        $this->command('setup', ['skipSync' => true]);
+        $this->assertCount(5, $this->ruleNames());
+
+        $this->useSettings($this->settings());
+        $setup = $this->command('setup', ['skipSync' => true]);
+        $this->assertSame(ExitCode::OK, $setup['exit'], $setup['err']);
+        $this->assertStringContainsString('Deleted ' . $this->prefix . 'content_insights_popular', $setup['out']);
+        $this->assertSame([$this->prefix . 'content_noHits', $this->prefix . 'content_popular', $this->prefix . 'content_views'], $this->ruleNames());
+    }
+
     // Helpers ------------------------------------------------------------------------------------
 
     /**
      * @param array<string, mixed>|false|null $analytics False declares none; null the default rules.
+     * @param array<string, mixed> $content The `content` collection's config.
      */
-    private function settings(int $limit = 1000, string $eventsKey = '', array|false|null $analytics = null): Settings
+    private function settings(int $limit = 1000, string $eventsKey = '', array|false|null $analytics = null, array $content = []): Settings
     {
         return new Settings([
             'host' => (string)getenv('TYPESENSE_TEST_HOST'),
@@ -292,7 +418,7 @@ class AnalyticsTest extends Unit
             'protocol' => (string)getenv('TYPESENSE_TEST_PROTOCOL'),
             'apiKey' => (string)getenv('TYPESENSE_TEST_API_KEY'),
             'collectionPrefix' => $this->prefix,
-            'collections' => ['content' => []],
+            'collections' => ['content' => $content],
             'sources' => [['handle' => $this->section->handle, 'collection' => 'content', 'formatter' => DocumentFormatter::class]],
             'analytics' => $analytics === false ? [] : ($analytics ?? [
                 'eventsKey' => $eventsKey,

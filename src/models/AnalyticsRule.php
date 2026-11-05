@@ -34,6 +34,26 @@ class AnalyticsRule extends Model
     public const TYPES = [self::TYPE_POPULAR, self::TYPE_NO_HITS, self::TYPE_COUNTER];
 
     /**
+     * The handle of the popular-queries rule `insights: true` declares for a collection (BR-11).
+     */
+    public const INSIGHTS_POPULAR = 'insights_popular';
+
+    /**
+     * The handle of the no-hits rule `insights: true` declares for a collection (BR-11).
+     */
+    public const INSIGHTS_NO_HITS = 'insights_nohits';
+
+    /**
+     * Handle => type of the two insights rules. A declared rule may not use either handle: the
+     * plugin owns `<live name>_insights_*` on every declared collection, and removes them when
+     * insights are switched off.
+     */
+    public const INSIGHTS_RULES = [
+        self::INSIGHTS_POPULAR => self::TYPE_POPULAR,
+        self::INSIGHTS_NO_HITS => self::TYPE_NO_HITS,
+    ];
+
+    /**
      * Keys a rule may carry in `config/typesense-sync.php`.
      */
     public const KEYS = ['enabled', 'type', 'collection', 'destination', 'limit', 'eventType', 'counterField', 'weight'];
@@ -95,9 +115,43 @@ class AnalyticsRule extends Model
         return $rule;
     }
 
+    /**
+     * One of the two rules a collection's `insights: true` declares: popular queries or no-hits
+     * queries, into the derived destination, keeping `$limit` searches.
+     *
+     * @param string $handle One of INSIGHTS_RULES' handles.
+     */
+    public static function forInsights(string $collection, string $handle, int $limit): self
+    {
+        return new self([
+            'handle' => $handle,
+            'type' => self::INSIGHTS_RULES[$handle],
+            'collection' => $collection,
+            'limit' => $limit,
+        ]);
+    }
+
+    /**
+     * The key an insights rule is listed under among the analytics rules. Every insights
+     * collection has rules with the same two handles, so the key carries the collection; a dot
+     * cannot appear in a declared rule's handle.
+     */
+    public static function insightsKey(string $collection, string $handle): string
+    {
+        return $collection . '.' . $handle;
+    }
+
     public function isCounter(): bool
     {
         return $this->type === self::TYPE_COUNTER;
+    }
+
+    /**
+     * Whether this is one of the rules `insights: true` declares.
+     */
+    public function isInsights(): bool
+    {
+        return isset(self::INSIGHTS_RULES[$this->handle]);
     }
 
     /**

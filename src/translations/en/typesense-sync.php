@@ -494,4 +494,12 @@ return [
     'Differs from config. Applying pushes it.' => 'Differs from config. Applying pushes it.',
     'Presets not in config' => 'Presets not in config',
     'Presets under this collection’s name that config does not declare. Nothing here changes or deletes them.' => 'Presets under this collection’s name that config does not declare. Nothing here changes or deletes them.',
+    'Collection "{handle}" sets "insights" to something other than true or false.' => 'Collection "{handle}" sets "insights" to something other than true or false.',
+    'Collection "{handle}" turns insights on, but "analytics.enabled" is off, so nothing is recorded. Switch analytics on, or insights off.' => 'Collection "{handle}" turns insights on, but "analytics.enabled" is off, so nothing is recorded. Switch analytics on, or insights off.',
+    'Analytics "insightsLimit" must be a whole number of at least 1.' => 'Analytics "insightsLimit" must be a whole number of at least 1.',
+    'Analytics rule "{handle}" uses a handle reserved for insights; rename it, or set "insights" => true on its collection instead.' => 'Analytics rule "{handle}" uses a handle reserved for insights; rename it, or set "insights" => true on its collection instead.',
+    'Would delete {name}: insights are off for this collection.' => 'Would delete {name}: insights are off for this collection.',
+    'Deleted {name}: insights are off for this collection.' => 'Deleted {name}: insights are off for this collection.',
+    'Insights rules of collections with insights off, which apply deletes: {names}' => 'Insights rules of collections with insights off, which apply deletes: {names}',
+    'Insights are off, but their rules are still on the server: {names}' => 'Insights are off, but their rules are still on the server: {names}',
 ];

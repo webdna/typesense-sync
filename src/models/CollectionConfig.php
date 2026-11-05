@@ -22,7 +22,7 @@ class CollectionConfig extends Model
     /**
      * Keys a collection may carry in `config/typesense-sync.php`.
      */
-    public const KEYS = ['name', 'typeField', 'schema', 'defaultSortingField', 'enableNestedFields', 'counters', 'presets', 'search'];
+    public const KEYS = ['name', 'typeField', 'schema', 'defaultSortingField', 'enableNestedFields', 'counters', 'presets', 'insights', 'search'];
 
     /**
      * The field a BaseFormatter writes the document type into unless the collection names another.
@@ -116,6 +116,11 @@ class CollectionConfig extends Model
      * The preset every scoped key for this collection embeds (BR-10), or null for none.
      */
     public ?string $preset = null;
+
+    /**
+     * Whether the plugin declares the two insights analytics rules for this collection (BR-11).
+     */
+    public bool $insights = false;
 
     /**
      * Whether a live name can be resolved: an explicit name must not resolve to empty.

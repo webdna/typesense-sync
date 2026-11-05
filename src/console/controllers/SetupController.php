@@ -125,8 +125,9 @@ class SetupController extends Controller
             }
         }
 
-        // After the collections, which a counter rule needs its field in (BR-21).
-        if (self::plugin()->analytics->isEnabled()) {
+        // After the collections, which a counter rule needs its field in (BR-21). Also when only
+        // an insights rule of a collection with insights off is left to delete (TN-6).
+        if (self::plugin()->analytics->isEnabled() || self::plugin()->analytics->hasRetired()) {
             $this->stdout("\n" . Craft::t('typesense-sync', 'Analytics') . "\n", Console::BOLD);
             $ok = $this->applyRules() && $ok;
 

@@ -16,7 +16,8 @@ use webdna\typesensesync\TypesenseSync;
  * Search analytics: what visitors search for, what they search for and do not find, and how
  * often each document is viewed (BR-21).
  *
- * Nothing happens unless rules are declared under `analytics.rules`. Typesense does the
+ * Nothing happens unless rules are declared under `analytics.rules`, or a collection sets
+ * `insights: true`, which declares its two insights rules beside them (BR-11). Typesense does the
  * aggregating itself: a query rule collects the searches it already serves into a destination
  * collection, so popular and no-hits reporting needs no browser code and no writable key. A
  * counter rule increments a field on the collection's own documents for each event the browser
@@ -55,6 +56,11 @@ class Analytics extends Component
     public const ACTION_BLOCKED = 'blocked';
 
     /**
+     * An insights rule of a collection whose insights are off was deleted (TN-6).
+     */
+    public const ACTION_RETIRE = 'retire';
+
+    /**
      * The only shape Typesense accepts for a query rule's destination collection.
      */
     private const DESTINATION_FIELDS = [
@@ -80,15 +86,17 @@ class Analytics extends Component
 
     /**
      * Each declared rule against the server: whether it exists and matches, and whether its
-     * destination exists. `unmanaged` lists rules on the server this site did not declare —
-     * another environment's, or made by hand — which nothing here touches.
+     * destination exists. `retired` lists the insights rules of collections whose insights are
+     * off, which apply deletes (TN-6). `unmanaged` lists rules on the server this site did not
+     * declare — another environment's, or made by hand — which nothing here touches.
      *
-     * @return array{rules: array<string, array{handle: string, name: string, type: string, collection: string, destination: string, destinationExists: bool, state: string}>, unmanaged: string[]}
+     * @return array{rules: array<string, array{handle: string, name: string, type: string, collection: string, destination: string, destinationExists: bool, state: string}>, retired: string[], unmanaged: string[]}
      * @throws SyncException when the server cannot be asked.
      */
     public function diff(): array
     {
         $live = $this->liveRules();
+        $retired = array_keys($this->retiredFrom($live));
         $rows = [];
 
         foreach ($this->payloads() as $handle => [$rule, $payload]) {
@@ -110,8 +118,28 @@ class Analytics extends Component
 
         return [
             'rules' => $rows,
-            'unmanaged' => array_values(array_diff(array_keys($live), $declared)),
+            'retired' => $retired,
+            'unmanaged' => array_values(array_diff(array_keys($live), $declared, $retired)),
         ];
+    }
+
+    /**
+     * Whether anything needs applying even with no rule declared: an insights rule left on the
+     * server after its collection's insights were switched off. Asks the server only when a
+     * declared collection has insights off and analytics is switched on. Not reachable reads
+     * as nothing to retire.
+     */
+    public function hasRetired(): bool
+    {
+        if ($this->retireCandidates() === []) {
+            return false;
+        }
+
+        try {
+            return $this->retiredFrom($this->liveRules()) !== [];
+        } catch (SyncException) {
+            return false;
+        }
     }
 
     /**
@@ -181,6 +209,26 @@ class Analytics extends Component
             }
 
             $results[] = ['handle' => $handle, 'name' => $name, 'action' => $action, 'message' => implode(' ', $messages)];
+        }
+
+        // TN-6: insights switched off. The rule goes; its destination, the history, stays.
+        foreach ($this->retiredFrom($live) as $name => $handle) {
+            if (!$dryRun) {
+                try {
+                    $client->analytics->rules()[$name]->delete();
+                } catch (ObjectNotFound) {
+                    // Gone between the read and the delete: the outcome wanted.
+                } catch (Throwable $e) {
+                    throw $this->failure(Craft::t('typesense-sync', 'Could not delete analytics rule "{name}"', ['name' => $name]), $e);
+                }
+            }
+
+            $results[] = [
+                'handle' => $handle,
+                'name' => $name,
+                'action' => self::ACTION_RETIRE,
+                'message' => Craft::t('typesense-sync', $dryRun ? 'Would delete {name}: insights are off for this collection.' : 'Deleted {name}: insights are off for this collection.', ['name' => $name]),
+            ];
         }
 
         return $results;
@@ -483,6 +531,47 @@ class Analytics extends Component
         }
 
         return $payloads;
+    }
+
+    /**
+     * The insights rules a collection with insights off would have, by server name, each with its
+     * key (AnalyticsRule::insightsKey()). Only names the plugin owns: a declared rule may not
+     * use an insights handle (TN-13). None while analytics is switched off.
+     *
+     * @return array<string, string>
+     */
+    private function retireCandidates(): array
+    {
+        $settings = $this->settings();
+
+        if (!$settings->isAnalyticsSwitchedOn()) {
+            return [];
+        }
+
+        $candidates = [];
+
+        foreach ($settings->getCollectionConfigs() as $handle => $collection) {
+            if ($collection->insights || !$collection->hasName()) {
+                continue;
+            }
+
+            foreach (array_keys(AnalyticsRule::INSIGHTS_RULES) as $ruleHandle) {
+                $candidates[$collection->getName() . '_' . $ruleHandle] = AnalyticsRule::insightsKey($handle, $ruleHandle);
+            }
+        }
+
+        return $candidates;
+    }
+
+    /**
+     * The retire candidates that are on the server.
+     *
+     * @param array<string, array<string, mixed>> $live
+     * @return array<string, string>
+     */
+    private function retiredFrom(array $live): array
+    {
+        return array_intersect_key($this->retireCandidates(), $live);
     }
 
     /**

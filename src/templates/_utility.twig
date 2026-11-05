@@ -283,12 +283,19 @@
           </tbody>
         </table>
 
-        {% if analytics.rules|filter(r => r.state != 'ok') %}
-          <p class="light">
-            {{ 'Apply the rules from the command line:'|t('typesense-sync') }}
-            <code>php craft typesense-sync/analytics/apply</code>
-          </p>
-        {% endif %}
+      {% endif %}
+
+      {% if analytics.retired %}
+        <p class="warning" data-ts-retired-insights>
+          {{ 'Insights are off, but their rules are still on the server: {names}'|t('typesense-sync', {names: analytics.retired|join(', ')}) }}
+        </p>
+      {% endif %}
+
+      {% if analytics.retired or analytics.rules|filter(r => r.state != 'ok') %}
+        <p class="light">
+          {{ 'Apply the rules from the command line:'|t('typesense-sync') }}
+          <code>php craft typesense-sync/analytics/apply</code>
+        </p>
       {% endif %}
 
       {% if analytics.unmanaged %}
