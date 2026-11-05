@@ -159,6 +159,9 @@ class TypesenseSync extends Plugin
                 $event->rules["$base/$kind/new"] = "typesense-sync/$kind/edit";
                 $event->rules["$base/$kind/<$id:\d+>"] = "typesense-sync/$kind/edit";
             }
+
+            // One screen: words are added and deleted on the tab itself.
+            $event->rules["$base/stopwords"] = 'typesense-sync/stopwords/index';
         });
     }
 

@@ -4,6 +4,7 @@ namespace webdna\typesensesync\tests\integration;
 
 use Codeception\Test\Unit;
 use Craft;
+use craft\db\ActiveRecord;
 use craft\db\Query;
 use craft\db\Table;
 use craft\elements\Entry;
@@ -16,6 +17,7 @@ use craft\fieldlayoutelements\entries\EntryTitleField;
 use craft\helpers\Cp as CpHelper;
 use craft\helpers\Db;
 use craft\helpers\ElementHelper;
+use craft\helpers\StringHelper;
 use craft\helpers\UrlHelper;
 use craft\models\EntryType;
 use craft\models\FieldLayout;
@@ -37,8 +39,10 @@ use Typesense\Client as TypesenseClient;
 use webdna\typesensesync\jobs\PushRules;
 use webdna\typesensesync\models\Rule;
 use webdna\typesensesync\models\Settings;
+use webdna\typesensesync\models\Stopword;
 use webdna\typesensesync\models\SynonymGroup;
 use webdna\typesensesync\records\RuleRecord;
+use webdna\typesensesync\records\StopwordRecord;
 use webdna\typesensesync\records\SynonymRecord;
 use webdna\typesensesync\services\Rules;
 use webdna\typesensesync\tests\fixtures\formatters\DocumentFormatter;
@@ -46,6 +50,7 @@ use webdna\typesensesync\tests\Support\TestCollections;
 use webdna\typesensesync\TypesenseSync;
 use webdna\typesensesync\web\SectionController;
 use yii\base\Event;
+use yii\base\ModelEvent;
 use yii\web\BadRequestHttpException;
 use yii\web\ForbiddenHttpException;
 use yii\web\MethodNotAllowedHttpException;
@@ -66,6 +71,7 @@ class RulesControllerTest extends Unit
     private const ACTIONS = [
         'rules/save', 'rules/delete', 'rules/reorder', 'rules/toggle', 'rules/push',
         'synonyms/save', 'synonyms/delete', 'synonyms/reorder', 'synonyms/toggle',
+        'stopwords/save', 'stopwords/delete',
     ];
 
     private TypesenseSync $plugin;
@@ -94,6 +100,7 @@ class RulesControllerTest extends Unit
         Craft::$app->getCache()->flush();
         Db::delete(RuleRecord::TABLE);
         Db::delete(SynonymRecord::TABLE);
+        Db::delete(StopwordRecord::TABLE);
         Db::delete(Table::QUEUE);
 
         $this->news = $this->createSection('news');
@@ -106,6 +113,7 @@ class RulesControllerTest extends Unit
     {
         Db::delete(RuleRecord::TABLE);
         Db::delete(SynonymRecord::TABLE);
+        Db::delete(StopwordRecord::TABLE);
         TestCollections::deleteAll($this->admin, $this->prefix);
         $this->plugin->targets->setSettings(null);
         $this->plugin->client->setClient(null);
@@ -152,6 +160,7 @@ class RulesControllerTest extends Unit
         $this->assertSame('garden', $this->plugin->rules->getRuleById((int)$rule->id)?->query);
         $this->assertTrue($this->plugin->rules->getRuleById((int)$rule->id)->enabled, 'not switched off');
         $this->assertSame(1, (int)SynonymRecord::find()->count());
+        $this->assertSame(0, (int)StopwordRecord::find()->count(), 'no stopword added');
         $this->assertSame($before, $this->setItems(), 'nothing pushed');
         $this->assertSame(0, $this->countJobs(), 'nothing queued');
     }
@@ -241,6 +250,8 @@ class RulesControllerTest extends Unit
         $this->assertSame(['typesense-sync/synonyms/index', ['collection' => 'content']], $resolve('typesense/content/synonyms'));
         $this->assertSame(['typesense-sync/synonyms/edit', ['collection' => 'content']], $resolve('typesense/content/synonyms/new'));
         $this->assertSame(['typesense-sync/synonyms/edit', ['collection' => 'content', 'groupId' => '3']], $resolve('typesense/content/synonyms/3'));
+        $this->assertSame(['typesense-sync/stopwords/index', ['collection' => 'content']], $resolve('typesense/content/stopwords'));
+        $this->assertNull($resolve('typesense/content/stopwords/new'), 'words are added on the tab');
         $this->assertNull($resolve('typesense-sync/content/rules'));
     }
 
@@ -392,6 +403,7 @@ class RulesControllerTest extends Unit
         $hooks = [
             'rules/index' => 'data-ts-empty="rules"',
             'synonyms/index' => 'data-ts-empty="synonyms"',
+            'stopwords/index' => 'data-ts-empty="stopwords"',
         ];
 
         // Empty states first, then every screen with a row in it.
@@ -401,12 +413,14 @@ class RulesControllerTest extends Unit
 
         $rule = $this->savedRule('garden');
         $group = $this->savedGroup(['care home', 'nursing home']);
+        $this->savedStopword('the');
         $this->plugin->rules->push('content');
         $expected = [
             'rules/index' => 'data-ts-rules',
             'rules/edit' => 'data-ts-picker="pins"',
             'synonyms/index' => 'data-ts-synonyms',
             'synonyms/edit' => 'data-ts-form="synonyms"',
+            'stopwords/index' => 'data-ts-stopwords',
         ];
 
         foreach ($this->screens($rule, $group) as [$route, $params]) {
@@ -677,6 +691,178 @@ class RulesControllerTest extends Unit
         $this->assertSame(['garden'], $this->setQueries());
     }
 
+    // 1.4 Stopwords tab (insights spec BR-1, BR-2, TS-2, TS-3, TN-15) ---------------------------
+
+    public function testAStopwordIsOneWordStoredOnceInLowerCaseAndGoesLive(): void
+    {
+        // TS-2 step 1, AC-2: each a save of its own.
+        $user = $this->user(['accessCp', TypesenseSync::PERMISSION_RULES]);
+
+        foreach (['care home', 'care-home'] as $phrase) {
+            $response = $this->dispatch('stopwords/save', ['collection' => 'content', 'words' => $phrase], $user);
+            $this->assertSame(400, $response->getStatusCode(), $phrase);
+            $this->assertSame([sprintf('“%s”: One word per entry.', $phrase)], $response->data['errors']['words'] ?? null, $phrase);
+            $this->assertSame(0, (int)StopwordRecord::find()->count(), $phrase . ': nothing saved');
+        }
+
+        $response = $this->dispatch('stopwords/save', ['collection' => 'content', 'words' => '  The '], $user);
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertTrue($response->data['live'] ?? null);
+        $this->assertSame('Stopword added.', $response->data['message'] ?? null);
+        $this->assertSame(['the'], $this->stopwords());
+        $this->assertSame(['the'], $this->liveStopwords(), 'pushed');
+        $this->assertSame(Rules::STATE_IN_STEP, $this->plugin->rules->state('content')[Rules::KIND_STOPWORDS]['state']);
+
+        $response = $this->dispatch('stopwords/save', ['collection' => 'content', 'words' => 'the'], $user);
+        $this->assertSame(400, $response->getStatusCode());
+        $this->assertSame(['“the” is already a stopword.'], $response->data['errors']['words'] ?? null);
+        $this->assertSame(['the'], $this->stopwords(), 'stored once');
+    }
+
+    public function testAddingSeveralWordsIsAllOrNothing(): void
+    {
+        $user = $this->user(['accessCp', TypesenseSync::PERMISSION_RULES]);
+
+        // AC-2: one refused line saves none of them, and every reason is given.
+        $response = $this->dispatch('stopwords/save', ['collection' => 'content', 'words' => "please\nthe garden\nnear\nnot-one"], $user);
+        $this->assertSame(400, $response->getStatusCode());
+        $this->assertSame(['“the garden”: One word per entry.', '“not-one”: One word per entry.'], $response->data['errors']['words'] ?? null);
+        $this->assertSame([], $this->stopwords(), 'nothing saved');
+
+        // Blank lines skipped, a repeat added once, Windows line ends split too.
+        $response = $this->dispatch('stopwords/save', ['collection' => 'content', 'words' => "please\r\n\r\nPlease\r\n near "], $user);
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame('Stopwords added.', $response->data['message'] ?? null);
+        $this->assertSame(['near', 'please'], $this->stopwords());
+        $this->assertSame(['near', 'please'], $this->liveStopwords());
+
+        $response = $this->dispatch('stopwords/save', ['collection' => 'content', 'words' => " \n "], $user);
+        $this->assertSame(400, $response->getStatusCode(), 'nothing typed');
+    }
+
+    public function testTheLimitCountsTheWordsBeingAdded(): void
+    {
+        // TS-2 step 2.
+        $user = $this->user(['accessCp', TypesenseSync::PERMISSION_RULES]);
+        $now = Db::prepareDateForDb(new DateTime());
+        Db::batchInsert(StopwordRecord::TABLE, ['collection', 'word', 'dateCreated', 'dateUpdated', 'uid'], array_map(
+            fn(int $i) => ['content', 'w' . $i, $now, $now, StringHelper::UUID()],
+            range(1, Stopword::MAX_WORDS - 1),
+        ));
+
+        $response = $this->dispatch('stopwords/save', ['collection' => 'content', 'words' => "alpha\nbeta\ngamma"], $user);
+        $this->assertSame(400, $response->getStatusCode());
+        $this->assertSame(['A collection can have at most 1000 stopwords.'], $response->data['errors']['words'] ?? null, 'said once');
+        $this->assertSame(Stopword::MAX_WORDS - 1, (int)StopwordRecord::find()->count(), 'the first word rolled back too');
+
+        $this->assertSame(200, $this->dispatch('stopwords/save', ['collection' => 'content', 'words' => 'alpha'], $user)->getStatusCode());
+        $this->assertSame(Stopword::MAX_WORDS, (int)StopwordRecord::find()->count());
+    }
+
+    public function testAWordAnotherEditorAddedFirstIsAlreadyAStopword(): void
+    {
+        // TN-15: both saves pass validation, and the other editor's row lands between this save's
+        // validation and its insert, so the unique key refuses it. The other row is written on
+        // the same connection: the suite runs each test in one transaction whose locks block any
+        // other connection's insert, so a committed race cannot be staged here. That the key
+        // leaves one row is StopwordTest's (1.1).
+        $user = $this->user(['accessCp', TypesenseSync::PERMISSION_RULES]);
+        $raced = 0;
+        $handler = function(ModelEvent $event) use (&$raced): void {
+            $record = $event->sender;
+            assert($record instanceof StopwordRecord);
+
+            if ($record->word !== 'the' || $raced++ > 0) {
+                return;
+            }
+
+            $now = Db::prepareDateForDb(new DateTime());
+            Db::insert(StopwordRecord::TABLE, ['collection' => 'content', 'word' => 'the', 'dateCreated' => $now, 'dateUpdated' => $now, 'uid' => StringHelper::UUID()]);
+        };
+        Event::on(StopwordRecord::class, ActiveRecord::EVENT_BEFORE_INSERT, $handler);
+
+        try {
+            $response = $this->dispatch('stopwords/save', ['collection' => 'content', 'words' => "near\nthe"], $user);
+        } finally {
+            Event::off(StopwordRecord::class, ActiveRecord::EVENT_BEFORE_INSERT, $handler);
+        }
+
+        $this->assertSame(1, $raced, 'the race was staged');
+        $this->assertSame(400, $response->getStatusCode(), 'refused, not a server error');
+        $this->assertSame(['“the” is already a stopword.'], $response->data['errors']['words'] ?? null);
+        $this->assertSame([], $this->stopwords(), '"near" rolled back with it');
+
+        // The same word again, now that the other editor's row is plainly there.
+        $this->savedStopword('the');
+        $this->assertSame(['“the” is already a stopword.'], $this->dispatch('stopwords/save', ['collection' => 'content', 'words' => 'the'], $user)->data['errors']['words'] ?? null);
+    }
+
+    public function testDeletePushesTheSetAndStopwordsHaveNoOrderOrSwitch(): void
+    {
+        $user = $this->user(['accessCp', TypesenseSync::PERMISSION_RULES]);
+        $the = $this->savedStopword('the');
+        $near = $this->savedStopword('near');
+        $this->plugin->rules->push('content');
+
+        $response = $this->dispatch('stopwords/delete', ['id' => $the->id], $user);
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame('Stopword deleted.', $response->data['message'] ?? null);
+        $this->assertSame(['near'], $this->liveStopwords());
+
+        $this->dispatch('stopwords/delete', ['id' => $near->id], $user);
+        $this->assertSame([Rules::EMPTY_STOPWORD], $this->liveStopwords(), 'the set stays, with its placeholder (BR-1)');
+
+        $this->assertRefused(NotFoundHttpException::class, 'stopwords/delete', ['id' => $near->id], $user);
+        $this->assertRefused(NotFoundHttpException::class, 'stopwords/reorder', ['collection' => 'content', 'ids' => '[]'], $user);
+        $this->assertRefused(NotFoundHttpException::class, 'stopwords/toggle', ['id' => $near->id], $user);
+        // A synonym group's id is not a stopword's.
+        $group = $this->savedGroup(['care home', 'nursing home']);
+        $this->assertRefused(NotFoundHttpException::class, 'stopwords/delete', ['id' => $group->id + 100000], $user);
+        $this->assertSame(1, (int)SynonymRecord::find()->count());
+    }
+
+    public function testAFailedStopwordPushKeepsTheWordAndQueuesARetry(): void
+    {
+        // TS-3 step 1, AC-3; a page post, as the tab's form is.
+        $user = $this->user(['accessCp', TypesenseSync::PERMISSION_RULES]);
+        $this->useSettings($this->settings(['port' => '1', 'connectTimeout' => 1, 'timeout' => 1]));
+
+        $response = $this->dispatch('stopwords/save', ['collection' => 'content', 'words' => 'please'], $user, ['json' => false]);
+
+        $this->assertSame(302, $response->getStatusCode());
+        $this->assertStringEndsWith('typesense/content/stopwords', (string)$response->getHeaders()->get('Location'));
+        $this->assertStringStartsWith('Saved, not live yet: ', (string)(Craft::$app->getSession()->getFlash('cp-notification-error')[0] ?? ''));
+        $this->assertSame(['please'], $this->stopwords());
+        $this->assertSame(1, $this->countJobs(PushRules::class));
+    }
+
+    public function testTheTabShowsTheWordsARefusalAndTheCollectionsCount(): void
+    {
+        $user = $this->user(['accessCp', TypesenseSync::PERMISSION_RULES]);
+
+        // A refused add comes back with what was typed and why.
+        $html = $this->render($this->dispatch('stopwords/index', ['collection' => 'content', 'words' => "care home\n<b>x</b>", 'errors' => ['“care home”: One word per entry.']], $user, ['method' => 'GET']));
+        $this->assertStringContainsString('data-ts-empty="stopwords"', $html);
+        $this->assertStringContainsString('“care home”: One word per entry.', $html);
+        $this->assertStringContainsString("care home\n&lt;b&gt;x&lt;/b&gt;</textarea>", $html, 'escaped');
+        $this->assertStringContainsString('typesense/content/stopwords', $html, 'the tab');
+
+        $this->savedStopword('the');
+        $this->savedStopword('near');
+        $variables = $this->variables($this->dispatch('stopwords/index', ['collection' => 'content'], $user, ['method' => 'GET']));
+        $this->assertSame(['near', 'the'], array_column($variables['tableData'], 'title'), 'alphabetical');
+        $this->assertStringContainsString('2 of 1000 stopwords.', $this->render($this->dispatch('stopwords/index', ['collection' => 'content'], $user, ['method' => 'GET'])));
+
+        $this->useSettings($this->settings(['collections' => ['content' => [], 'other' => []]]));
+        $this->plugin->collections->apply('other');
+        $this->plugin->rules->push('content');
+        $response = $this->dispatch('rules/collections', [], $user, ['method' => 'GET']);
+        $this->assertSame([2, 0], array_column($this->variables($response)['collections'], 'stopwords'));
+        $html = $this->render($response);
+        $this->assertStringContainsString('<th scope="col">Stopwords</th>', $html);
+        $this->assertMatchesRegularExpression('/data-ts-set="stopwords" data-ts-set-state="in-step">\s*<span[^>]*><\/span>\s*Stopwords:/', $html);
+    }
+
     // Helpers ----------------------------------------------------------------------------------
 
     /**
@@ -706,6 +892,7 @@ class RulesControllerTest extends Unit
             ['synonyms/index', ['collection' => 'content']],
             ['synonyms/edit', ['collection' => 'content']],
             ['synonyms/edit', ['collection' => 'content', 'groupId' => $group->id]],
+            ['stopwords/index', ['collection' => 'content']],
         ];
     }
 
@@ -719,6 +906,7 @@ class RulesControllerTest extends Unit
         return match ($action) {
             'rules/save' => ['ruleId' => $rule->id, 'query' => 'changed'],
             'synonyms/save' => ['groupId' => $group->id, 'words' => ['x', 'y']],
+            'stopwords/save' => ['collection' => 'content', 'words' => 'please'],
             'rules/reorder', 'synonyms/reorder', 'rules/push' => ['collection' => 'content', 'ids' => '[]'],
             'rules/delete', 'rules/toggle' => ['id' => $rule->id],
             default => ['id' => $group->id],
@@ -836,6 +1024,35 @@ class RulesControllerTest extends Unit
         $this->assertTrue($this->plugin->rules->saveSynonymGroup($group), implode(' ', $group->getFirstErrors()));
 
         return $group;
+    }
+
+    private function savedStopword(string $word): Stopword
+    {
+        $stopword = new Stopword(['collection' => 'content', 'word' => $word]);
+        $this->assertTrue($this->plugin->rules->saveStopword($stopword), implode(' ', $stopword->getFirstErrors()));
+
+        return $stopword;
+    }
+
+    /**
+     * @return string[]
+     */
+    private function stopwords(): array
+    {
+        return array_map(fn(Stopword $stopword) => $stopword->word, $this->plugin->rules->getStopwords('content'));
+    }
+
+    /**
+     * The live stopwords set's words, sorted.
+     *
+     * @return string[]
+     */
+    private function liveStopwords(): array
+    {
+        $words = array_map('strval', (array)($this->plugin->rules->liveSet(Rules::KIND_STOPWORDS, $this->prefix . 'content_stopwords')['stopwords'] ?? []));
+        sort($words);
+
+        return $words;
     }
 
     /**

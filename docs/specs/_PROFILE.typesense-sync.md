@@ -200,6 +200,14 @@ docker compose run --rm php composer validate --strict --no-plugins
   keeps only its last five lines, as formatted text, and nothing in `->messages`. To assert a log
   line, swap in a plain `yii\log\Logger(['flushInterval' => 0])` with `Craft::setLogger()` for
   the call and restore it after (unit `SyncTest::logged()`).
+- **A committed race between two connections cannot be staged in the integration suite.**
+  `codeception.yml` has `transaction: true`, and the Yii2 module gives every Yii connection to the
+  test database ONE shared PDO inside the test's transaction (a cloned `Connection` writes inside
+  it, and its row is rolled back with the test's savepoint). A bare `new PDO(...)` is outside it,
+  but blocks on the test's own gap locks (`_before`'s table-wide `Db::delete`: "Lock wait timeout
+  exceeded") and, under REPEATABLE READ, the test could not see its row anyway. Stage the
+  collision on the same connection from an `EVENT_BEFORE_INSERT` handler, which still drives
+  "validation passed, then the unique key refused" (`RulesControllerTest`, TN-15).
 - **`craftcms/phpstan` does not require PHPStan** — it only suggests it. `phpstan/phpstan` is its
   own dev requirement.
 

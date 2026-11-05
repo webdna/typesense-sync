@@ -53,6 +53,7 @@ class RulesController extends SectionController
                 'url' => self::tabUrl($handle, Rules::KIND_RULES),
                 'rules' => count($rules->getRules($handle)),
                 'synonyms' => count($rules->getSynonymGroups($handle)),
+                'stopwords' => count($rules->getStopwords($handle)),
             ] + $this->tabVariables($handle);
         }
 
@@ -161,13 +162,13 @@ class RulesController extends SectionController
         } catch (Throwable $e) {
             Craft::error(sprintf('Pushing the rules of "%s" failed: %s', $collection, $e->getMessage()), TypesenseSync::HANDLE);
 
-            return $this->asFailure(Craft::t('typesense-sync', 'Could not push the rules and synonyms of “{collection}”: {message}', [
+            return $this->asFailure(Craft::t('typesense-sync', 'Could not push the rules, synonyms and stopwords of “{collection}”: {message}', [
                 'collection' => $collection,
                 'message' => $e->getMessage(),
             ]));
         }
 
-        return $this->asSuccess(Craft::t('typesense-sync', 'Rules and synonyms of “{collection}” are live.', ['collection' => $collection]));
+        return $this->asSuccess(Craft::t('typesense-sync', 'Rules, synonyms and stopwords of “{collection}” are live.', ['collection' => $collection]));
     }
 
     /**

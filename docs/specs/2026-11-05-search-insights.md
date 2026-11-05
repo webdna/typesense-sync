@@ -528,9 +528,36 @@ in flight at once.
       the embed fails both unit tests and TS-1. B5 #1 green on 8.2 + 8.4: 288 unit + 168 integration
       (one 8.2 run had a `UtilityTest` timeout error that passed alone and on a full re-run); #2 no
       output; #3 valid.
-- [ ] **1.4 Stopwords tab** - `src/controllers/StopwordsController.php`, `src/templates/stopwords/_index.twig`,
+- [x] **1.4 Stopwords tab** - `src/controllers/StopwordsController.php`, `src/templates/stopwords/_index.twig`,
       `_section/layout.twig` + `_section/index.twig` (tab, count column), URL rule in `TypesenseSync.php`
       Rules: BR-1, BR-2 · Verify: B5 #1, TS-2, TN-15
+      *As built (5 Nov 2026):* `StopwordsController` extends `SectionController` (kind
+      `KIND_STOPWORDS`); its `requireRow()` and delete message now match on all three kinds, and
+      the controller's inherited `reorder` / `toggle` answer 404 (stopwords have no order and no
+      switch). One screen, `admin/typesense/<collection>/stopwords` - no `new` / `<id>` routes.
+      **Save is all or nothing:** `words` (one per line, `\R`, or a list) is normalised, blanks
+      dropped, repeats collapsed, and every word saved in turn inside one transaction, so the
+      1,000 cap's validator counts the words before it; any refusal rolls the lot back and lists
+      every reason (`“care home”: One word per entry.`; the duplicate and the cap are said
+      unprefixed, the cap once). **TN-15:** the `IntegrityException` from the unique key is
+      caught per word and becomes "“the” is already a stopword." (400, nothing saved).
+      Mutation-checked: without the catch the race is a raw 500. A refused page post comes back
+      to the tab with `words` and `errors` route params (escaped in the textarea). Success goes
+      through `goLive()` ("Stopword added." / "Stopwords added.", or "Saved, not live yet" and
+      a queued `PushRules`), redirecting to the tab. The tab: empty-state explanation with the
+      *the garden room* example and "one word per entry"; the textarea's instructions carry
+      TN-1 ("a search made only of stopwords finds nothing"); an admin table (Word, delete) under
+      an "n of 1000" line. The collections page gains a Stopwords count column, and its state
+      cell now labels the stopwords row "Stopwords" (it fell through to "Synonyms"). Push now's
+      messages (section and utility) now say "rules, synonyms and stopwords". 12 new strings.
+      Tests: `RulesControllerTest` +7 (TS-2 via the controller; all-or-nothing, blank lines,
+      repeats and `\r\n`; the cap counting the batch; TN-15; delete down to the placeholder,
+      404s for reorder/toggle/a foreign id; TS-3 on the page post; render with a refusal, the
+      count line, the collections column and state label), and stopwords joined the 403, route,
+      and every-screen-renders tests. **TN-15's race is staged on the same connection** (profile
+      Traps, Tooling: a committed cross-connection race cannot run under the suite's
+      transaction); the one-row half is the unique key, `StopwordTest` (1.1).
+      B5 #1 green on 8.2 + 8.4: 288 unit + 175 integration; #2 no output; #3 valid.
 - [ ] **1.5 Stopwords transfer and console** - `src/services/RulesTransfer.php` (export, read, import,
       adopt), `src/console/controllers/RulesController.php` (`--stopword-set`, prune counts),
       `CollectionsController` / `SetupController` state lines, utility rows

@@ -1,5 +1,5 @@
 {#
-  The declared collections with their rule and synonym counts and the state of each set; with one
+  The declared collections with their rule, synonym and stopword counts and the state of each set; with one
   collection the section opens straight on it (RulesController::actionCollections()).
 
   Test hooks: data-ts-section="empty|collections", data-collection="<handle>" on each row,
@@ -13,6 +13,11 @@
   'not-live': 'Not live yet'|t('typesense-sync'),
   'out-of-step': 'Out of step'|t('typesense-sync'),
   'unknown': 'Can’t check'|t('typesense-sync'),
+} %}
+{% set kindLabels = {
+  rules: 'Rules'|t('typesense-sync'),
+  synonyms: 'Synonyms'|t('typesense-sync'),
+  stopwords: 'Stopwords'|t('typesense-sync'),
 } %}
 {% set stateClasses = {'in-step': 'enabled', 'not-live': 'pending', 'out-of-step': 'pending', 'unknown': 'disabled'} %}
 
@@ -29,6 +34,7 @@
           <th scope="col">{{ 'Collection'|t('typesense-sync') }}</th>
           <th scope="col">{{ 'Rules'|t('typesense-sync') }}</th>
           <th scope="col">{{ 'Synonyms'|t('typesense-sync') }}</th>
+          <th scope="col">{{ 'Stopwords'|t('typesense-sync') }}</th>
           <th scope="col">{{ 'In search'|t('typesense-sync') }}</th>
         </tr>
       </thead>
@@ -38,11 +44,12 @@
             <th scope="row"><a href="{{ item.url }}">{{ item.handle }}</a></th>
             <td>{{ item.rules }}</td>
             <td>{{ item.synonyms }}</td>
+            <td>{{ item.stopwords }}</td>
             <td>
               {% for kind, row in item.state %}
                 <span class="flex flex-nowrap" data-ts-set="{{ kind }}" data-ts-set-state="{{ row.state }}">
                   <span class="status {{ stateClasses[row.state] ?? '' }}" aria-hidden="true"></span>
-                  {{ kind == 'rules' ? 'Rules'|t('typesense-sync') : 'Synonyms'|t('typesense-sync') }}:
+                  {{ kindLabels[kind] ?? kind }}:
                   {{ stateLabels[row.state] ?? row.state }}
                 </span>
               {% endfor %}

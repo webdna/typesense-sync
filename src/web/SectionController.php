@@ -6,6 +6,7 @@ use Craft;
 use craft\web\Controller;
 use Throwable;
 use webdna\typesensesync\models\Rule;
+use webdna\typesensesync\models\Stopword;
 use webdna\typesensesync\models\SynonymGroup;
 use webdna\typesensesync\services\Rules;
 use webdna\typesensesync\TypesenseSync;
@@ -14,7 +15,7 @@ use yii\web\NotFoundHttpException;
 use yii\web\Response;
 
 /**
- * What the Typesense section's two controllers share: who may ask, which collection is meant, and
+ * What the Typesense section's controllers (rules, synonyms, stopwords) share: who may ask, which collection is meant, and
  * how a write goes live.
  *
  * Every request is CP-only and needs *Manage Typesense rules* (BR-13); without it Craft answers
@@ -40,7 +41,7 @@ abstract class SectionController extends Controller
     protected array|int|bool $allowAnonymous = self::ALLOW_ANONYMOUS_NEVER;
 
     /**
-     * `Rules::KIND_RULES` or `Rules::KIND_SYNONYMS`.
+     * One of `Rules::KINDS`.
      */
     abstract protected function kind(): string;
 
@@ -75,9 +76,11 @@ abstract class SectionController extends Controller
             return $this->asFailure(Craft::t('typesense-sync', 'Could not delete it.'));
         }
 
-        return $this->goLive($row->collection, $this->kind() === Rules::KIND_RULES
-            ? Craft::t('typesense-sync', 'Rule deleted.')
-            : Craft::t('typesense-sync', 'Synonym group deleted.'));
+        return $this->goLive($row->collection, match ($this->kind()) {
+            Rules::KIND_RULES => Craft::t('typesense-sync', 'Rule deleted.'),
+            Rules::KIND_SYNONYMS => Craft::t('typesense-sync', 'Synonym group deleted.'),
+            default => Craft::t('typesense-sync', 'Stopword deleted.'),
+        });
     }
 
     /**
@@ -196,10 +199,14 @@ abstract class SectionController extends Controller
      *
      * @throws NotFoundHttpException
      */
-    protected function requireRow(int $id): Rule|SynonymGroup
+    protected function requireRow(int $id): Rule|SynonymGroup|Stopword
     {
         $rules = self::plugin()->rules;
-        $row = $this->kind() === Rules::KIND_RULES ? $rules->getRuleById($id) : $rules->getSynonymGroupById($id);
+        $row = match ($this->kind()) {
+            Rules::KIND_RULES => $rules->getRuleById($id),
+            Rules::KIND_SYNONYMS => $rules->getSynonymGroupById($id),
+            default => $rules->getStopwordById($id),
+        };
 
         if ($row === null) {
             throw new NotFoundHttpException(Craft::t('typesense-sync', 'Nothing exists with the ID {id}.', ['id' => $id]));
