@@ -451,10 +451,27 @@ in flight at once.
 
 ### Tasks
 
-- [ ] **1.1 Stopwords storage** - `src/migrations/Install.php` (third table + the counts table),
+- [x] **1.1 Stopwords storage** - `src/migrations/Install.php` (third table + the counts table),
       `src/migrations/m261105_000000_insights.php`, `src/records/StopwordRecord.php`,
       `src/records/SearchCountRecord.php`, `src/models/Stopword.php`, schemaVersion 1.2.0
       Rules: BR-2, BR-7 · Verify: B5 #1 (model validation, MigrationsTest upgrade from 1.1.0)
+      *As built (5 Nov 2026):* `Install::createTables()` makes whichever of the four tables is missing
+      and is again the whole body of the upgrade migration (`m261105::safeDown()` refuses, like m261029);
+      `safeDown()` drops all four. Table names are `StopwordRecord::TABLE` / `SearchCountRecord::TABLE`;
+      the kinds are `SearchCountRecord::KIND_POPULAR` / `KIND_NOHITS` / `KINDS` (the enum's values).
+      Stopwords: unique key (collection, word). Counts: no dateCreated/uid (§4 lists none), `total` and
+      `added` unsigned ints, unique (collection, kind, query, day) plus index (collection, kind, day).
+      **BR-2's "punctuation Typesense splits on" is read conservatively:** `Stopword::WORD_PATTERN`
+      allows letters, combining marks and digits only (`/^[\p{L}\p{M}\p{N}]+$/u`), so a hyphen,
+      apostrophe, dot or slash is refused with "One word per entry." too - Typesense would split or
+      strip it, and the word would not match what the editor typed. `Stopword::normalise()` (trim +
+      `mb_strtolower`) is the one form for storing and comparing; 1.2's push and 1.5's import/adopt
+      should call it. Duplicate ("“the” is already a stopword.") and the 1,000 cap are model validators
+      querying the table; the cap never refuses an existing row. TN-15's race falls to the unique key
+      (an `IntegrityException`), which 1.4's controller must turn into the same message. Tests:
+      `tests/unit/models/StopwordTest.php` (7, TS-2 steps 1-2 + the TN-15 key), `MigrationsTest`
+      (install, uninstall drops four, upgrade from 1.1.0 with a rule kept + both unique keys, no revert).
+      B5 #1 green on 8.2 + 8.4: 285 unit + 162 integration; #2 no output; #3 valid.
 - [ ] **1.2 Stopwords in the rules service** - `src/services/Rules.php` (`KIND_STOPWORDS`, kept out
       of `LINK_KEYS`; desiredSet, push, liveSet, deleteSet, state, orphans, prune), `jobs/PushRules.php`.
       First probe on 30.0: an empty stopwords PUT, a key naming the set after it was deleted, the

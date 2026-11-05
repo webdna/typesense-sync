@@ -5,13 +5,18 @@ namespace webdna\typesensesync\migrations;
 use craft\db\Migration;
 use webdna\typesensesync\models\Rule;
 use webdna\typesensesync\records\RuleRecord;
+use webdna\typesensesync\records\SearchCountRecord;
+use webdna\typesensesync\records\StopwordRecord;
 use webdna\typesensesync\records\SynonymRecord;
 
 /**
- * The plugin's tables: the curation rules and synonym groups editors manage in the CP.
+ * The plugin's tables: the curation rules, synonym groups and stopwords editors manage in the CP,
+ * and the daily search counts behind Insights.
  *
- * Uninstalling drops both and leaves the Typesense sets attached and intact (BR-20): deleting a
- * set a collection still links breaks every search on it, and unlinking would change live search.
+ * Uninstalling drops all four and leaves everything in Typesense in place: the sets stay attached
+ * and intact (rules BR-20), as do the stopwords sets, presets and insights rules (insights BR-7).
+ * Deleting a set a collection still links breaks every search on it, and unlinking would change
+ * live search.
  *
  * @since 1.1.0
  */
@@ -28,13 +33,15 @@ class Install extends Migration
     {
         $this->dropTableIfExists(RuleRecord::TABLE);
         $this->dropTableIfExists(SynonymRecord::TABLE);
+        $this->dropTableIfExists(StopwordRecord::TABLE);
+        $this->dropTableIfExists(SearchCountRecord::TABLE);
 
         return true;
     }
 
     /**
-     * Creates whichever of the two tables is missing, with its index. Shared with the 1.1.0
-     * update migration, which an install never runs.
+     * Creates whichever of the tables is missing, with its indexes. Shared with the 1.1.0 and
+     * 1.2.0 update migrations, which an install never runs.
      */
     public function createTables(): void
     {
@@ -71,6 +78,32 @@ class Install extends Migration
                 'uid' => $this->uid(),
             ]);
             $this->createIndex(null, SynonymRecord::TABLE, ['collection', 'sortOrder']);
+        }
+
+        if (!$this->db->tableExists(StopwordRecord::TABLE)) {
+            $this->createTable(StopwordRecord::TABLE, [
+                'id' => $this->primaryKey(),
+                'collection' => $this->string(64)->notNull(),
+                'word' => $this->string(64)->notNull(),
+                'dateCreated' => $this->dateTime()->notNull(),
+                'dateUpdated' => $this->dateTime()->notNull(),
+                'uid' => $this->uid(),
+            ]);
+            $this->createIndex(null, StopwordRecord::TABLE, ['collection', 'word'], true);
+        }
+
+        if (!$this->db->tableExists(SearchCountRecord::TABLE)) {
+            $this->createTable(SearchCountRecord::TABLE, [
+                'id' => $this->primaryKey(),
+                'collection' => $this->string(64)->notNull(),
+                'kind' => $this->enum('kind', SearchCountRecord::KINDS)->notNull(),
+                'query' => $this->string(255)->notNull(),
+                'day' => $this->date()->notNull(),
+                'total' => $this->integer()->unsigned()->notNull(),
+                'added' => $this->integer()->unsigned()->notNull(),
+            ]);
+            $this->createIndex(null, SearchCountRecord::TABLE, ['collection', 'kind', 'query', 'day'], true);
+            $this->createIndex(null, SearchCountRecord::TABLE, ['collection', 'kind', 'day']);
         }
     }
 }

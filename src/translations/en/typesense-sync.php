@@ -440,4 +440,8 @@ return [
     'Also match synonyms' => 'Also match synonyms',
     'The rule also applies when the search is a synonym of the term, from the Synonyms tab.' => 'The rule also applies when the search is a synonym of the term, from the Synonyms tab.',
     'This Typesense server does not report whether a rule also matches synonyms, so every adopted rule has Also match synonyms off. Check them in the control panel.' => 'This Typesense server does not report whether a rule also matches synonyms, so every adopted rule has Also match synonyms off. Check them in the control panel.',
+    'Word' => 'Word',
+    'One word per entry.' => 'One word per entry.',
+    '“{word}” is already a stopword.' => '“{word}” is already a stopword.',
+    'A collection can have at most {max} stopwords.' => 'A collection can have at most {max} stopwords.',
 ];
