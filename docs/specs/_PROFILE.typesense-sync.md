@@ -124,8 +124,11 @@ docker compose run --rm php composer validate --strict --no-plugins
 - **A prune that runs after a query returned nothing deletes the whole collection.** Skip the prune
   when the run built zero documents.
 - **Analytics is off unless the server is started with it** (`--enable-search-analytics=true` and
-  `--analytics-dir`). A self-hosted server without the flags refuses every rule; Typesense Cloud
-  switches it on per cluster. The test container sets both.
+  `--analytics-dir`), and **the API cannot tell you which**. Without the flags 30.0 *accepts* rules
+  (`POST /analytics/rules`), lists them, answers `{"ok":true}` to events and flush, and records
+  nothing; `POST /config {"enable-search-analytics":true}` answers success and changes nothing (it
+  answers success to a made-up key too). Probed 5 Nov 2026, correcting the earlier "refuses every
+  rule". Typesense Cloud switches it on per cluster. The test container sets both flags.
 - **Analytics lands late and is rate-limited** (30.0, verified 30 Sep 2026). Whatever
   `--analytics-flush-interval` says, aggregated queries appeared after ~10 s and counters after
   ~30 s; `POST /analytics/flush` (admin) forces it, which is what the tests do. Events are capped

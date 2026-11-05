@@ -2,7 +2,7 @@
 spec: Stopwords, presets and search insights
 slug: search-insights
 status: draft
-version: 0.1
+version: 0.2
 date: 2026-11-05
 author: Claude, with Sam Birch
 client: webdna (Plugin Store product); first site St Monica Trust
@@ -13,7 +13,7 @@ related: [2026-09-30-typesense-sync.md, 2026-10-29-typesense-rules.md, _scope/se
 
 # Stopwords, presets and search insights
 
-> **Status:** draft - **Version:** 0.1 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
+> **Status:** draft - **Version:** 0.2 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
 > Editors can see what people search for and what finds nothing, fix a failed search in two clicks,
 > and tell search which words to ignore; developers can set how search behaves in one place.
 
@@ -137,8 +137,9 @@ rejected: a search that was popular two years ago would top the list for ever.
 
 - **Insights not switched on:** the tab explains that insights are off for this collection and that a
   developer turns them on.
-- **Analytics off at the server:** the tab says the server is not recording searches and names the
-  setting, so whoever runs the server knows what to change.
+- **Nothing being recorded:** after two days of daily updates with no searches at all, the tab says the
+  server may not be recording searches and names the setting to check. Typesense cannot be asked
+  directly whether it records them (BR-23).
 - **Switched on, no figures yet:** "Insights started on 5 Nov. Figures appear after the first daily
   update." The first update only takes a starting point (BR-15), so the first figures appear the day
   after.
@@ -208,6 +209,7 @@ daily update (BR-17). Uninstall drops both tables (BR-7).
 | BR-19 | A no-results search reads *Has a synonym* when any of the collection's enabled synonym groups contains it as a word or main term, and *Has a rule* when an enabled rule's query equals it (case-insensitive, any match type). Add synonym opens the new-group form with the search as its first word. Add rule opens the new-rule form with it as the query, match *Exact*. Nothing is saved until the editor saves. |
 | BR-20 | New permission `typesense-sync:viewInsights`, label *View search insights*. The Typesense nav item and the collections page show for either permission. Insights needs view. Stopwords, rules and synonyms need `manageRules`. The Add buttons show only to someone holding both. Every action checks its own permission and answers 403 otherwise. |
 | BR-21 | Search terms are visitors' own text: every one is escaped where it is shown, and used only as a prefill value, never as markup. |
+| BR-23 | **Typesense cannot be asked whether it records searches.** Without the server flags, 30.0 accepts analytics rules and events and records nothing, and `POST /config` answers success to any key (probed 5 Nov 2026). So when a collection's updates span two or more UTC days and none has found a search, Insights says "No searches have been recorded since <date>. The Typesense server may not have search analytics switched on." It never says analytics are off, and setup never reports them off. |
 | BR-22 | Every new user-facing string goes through `Craft::t('typesense-sync', …)` and into the translations file. Log lines stay English. README and CHANGELOG `1.2.0` document every new config key (`ReadmeTest` enforces it). |
 
 **Non-functional**
@@ -346,13 +348,14 @@ browser pass (task 5.1).
 | 3 | As a manageRules-only user, GET insights | 403; Insights tab absent |
 *Success criterion: each permission opens exactly its own screens.*
 
-**TS-8 - Empty states** - *covers AC-9* - integration
+**TS-8 - Empty states** - *covers AC-9, BR-23* - integration
 | # | Step | Expected |
 |---|---|---|
 | 1 | Insights off; open the tab | "Insights are off for this collection…" |
 | 2 | On, analytics disabled in config | Names `analytics.enabled` |
 | 3 | On, before any update | "Insights started on … Figures appear after the first daily update." |
 | 4 | No stopwords | The explanation and example |
+| 5 | On, updates on D and D+2 that found no searches | The BR-23 message, naming the start date |
 *Success criterion: no tab is ever blank or broken.*
 
 **TS-9 - Transfer** - *covers AC-10, BR-5, BR-6* - integration (console)
@@ -373,7 +376,7 @@ browser pass (task 5.1).
 | TN-2 | A `DefineScopedKeyEvent` handler or caller sets `stopwords` | Ignored with a warning, like `filter_by` (BR-3) |
 | TN-3 | The stopwords set was deleted by hand on the server | State "missing". The next apply or save recreates it. A key naming the missing set: probe the search failure in 1.2 and record it in B3 |
 | TN-4 | `search.preset` names an undeclared preset | Reported by `getProblems()`. `searchConfig()` returns null with a warning |
-| TN-5 | Analytics off at the server (no flags) | Setup reports the insights rules refused, naming the flags. Insights shows the server message |
+| TN-5 | Analytics off at the server (no flags) | Rules and events are accepted and nothing is recorded (probed 30.0). After updates on two days with no rows, Insights shows the BR-23 message |
 | TN-6 | Insights on for a collection, then off | Its rules are removed at apply. Its counts stay until pruned or aged out, and the tab shows "off" |
 | TN-7 | A search falls off Typesense's list and returns with a lower total | `added` = the new total, never negative (BR-14) |
 | TN-8 | The update runs twice the same day, or races the queued job | One row per search per day, same values (BR-16) |
@@ -468,7 +471,7 @@ in flight at once.
 - [ ] **4.2 Insights tab** - `src/controllers/InsightsController.php` (web), `src/templates/insights/_index.twig`,
       prefill handling in `RulesController::actionEdit` and `SynonymsController::actionEdit`, the
       queue-on-visit lock; craft5 view-only user
-      Rules: BR-13, BR-18, BR-19, BR-21 · Verify: B5 #1, TS-5, TS-6, TS-8, TN-10
+      Rules: BR-13, BR-18, BR-19, BR-21, BR-23 · Verify: B5 #1, TS-5, TS-6, TS-8, TN-5, TN-10
 - [ ] **5.1 Release** - README (stopwords, presets, insights, the daily command, privacy note),
       CHANGELOG `1.2.0`, translations, `docs/store-listing.md`, craft5 browser pass (B5 #4)
       Rules: BR-7, BR-22 · Verify: B5 #1-#4
@@ -599,4 +602,5 @@ docker compose run --rm php composer validate --strict --no-plugins
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-11-05 | 0.2 | BR-23: a server without analytics accepts rules and records nothing, so Insights infers "may not be recording" after two days; §3 empty state, TN-5, TS-8 step 5, task 4.2 | Claude |
 | 2026-11-05 | 0.1 | First draft | Claude, with Sam Birch |
