@@ -482,7 +482,6 @@ in flight at once.
 
 | # | Question | Owner | State |
 |---|---|---|---|
-| 1 | Does St Monica's Typesense cluster have analytics on (Cloud: the per-cluster switch; self-hosted: the flags)? Without it insights show only the server message | Sam | **Open - blocking release** (St Monica's use, not the build) |
 | 2 | Should holding *Manage Typesense rules* also show Insights, since editors fixing searches need to see them? This spec keeps them separate, so an admin grants both | Sam | **Open - blocking sign-off** |
 | 3 | Is 1,000 the right default for `analytics.insightsLimit`? A higher limit means more exact long-tail figures and a larger destination | Sam | Open - not blocking (configurable) |
 
@@ -602,5 +601,6 @@ docker compose run --rm php composer validate --strict --no-plugins
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-11-05 | 0.2 | Appendix A row 1 closed: Sam confirmed analytics is on for St Monica's `prod_CONTENT` (5 Nov) | Sam Birch |
 | 2026-11-05 | 0.2 | BR-23: a server without analytics accepts rules and records nothing, so Insights infers "may not be recording" after two days; §3 empty state, TN-5, TS-8 step 5, task 4.2 | Claude |
 | 2026-11-05 | 0.1 | First draft | Claude, with Sam Birch |
