@@ -22,6 +22,7 @@ use webdna\typesensesync\models\Rule;
 use webdna\typesensesync\models\SourceConfig;
 use webdna\typesensesync\models\Stopword;
 use webdna\typesensesync\models\SynonymGroup;
+use webdna\typesensesync\records\InsightsUpdateRecord;
 use webdna\typesensesync\records\RuleRecord;
 use webdna\typesensesync\records\SearchCountRecord;
 use webdna\typesensesync\records\StopwordRecord;
@@ -368,6 +369,9 @@ class Rules extends Component
 
         try {
             $deleted = array_map(fn(string $class) => (int)$class::deleteAll(['collection' => $collection]), self::ORPHAN_TABLES);
+            // Not counted: without the counts it only says when updates ran. Left behind, a
+            // collection declared again under this handle would skip its starting point (BR-15).
+            InsightsUpdateRecord::deleteAll(['collection' => $collection]);
             $transaction->commit();
         } catch (Throwable $e) {
             $transaction->rollBack();

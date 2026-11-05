@@ -4,6 +4,7 @@ namespace webdna\typesensesync\migrations;
 
 use craft\db\Migration;
 use webdna\typesensesync\models\Rule;
+use webdna\typesensesync\records\InsightsUpdateRecord;
 use webdna\typesensesync\records\RuleRecord;
 use webdna\typesensesync\records\SearchCountRecord;
 use webdna\typesensesync\records\StopwordRecord;
@@ -11,9 +12,9 @@ use webdna\typesensesync\records\SynonymRecord;
 
 /**
  * The plugin's tables: the curation rules, synonym groups and stopwords editors manage in the CP,
- * and the daily search counts behind Insights.
+ * and the daily search counts behind Insights with the record of each daily update.
  *
- * Uninstalling drops all four and leaves everything in Typesense in place: the sets stay attached
+ * Uninstalling drops all five and leaves everything in Typesense in place: the sets stay attached
  * and intact (rules BR-20), as do the stopwords sets, presets and insights rules (insights BR-7).
  * Deleting a set a collection still links breaks every search on it, and unlinking would change
  * live search.
@@ -35,6 +36,7 @@ class Install extends Migration
         $this->dropTableIfExists(SynonymRecord::TABLE);
         $this->dropTableIfExists(StopwordRecord::TABLE);
         $this->dropTableIfExists(SearchCountRecord::TABLE);
+        $this->dropTableIfExists(InsightsUpdateRecord::TABLE);
 
         return true;
     }
@@ -104,6 +106,18 @@ class Install extends Migration
             ]);
             $this->createIndex(null, SearchCountRecord::TABLE, ['collection', 'kind', 'query', 'day'], true);
             $this->createIndex(null, SearchCountRecord::TABLE, ['collection', 'kind', 'day']);
+        }
+
+        if (!$this->db->tableExists(InsightsUpdateRecord::TABLE)) {
+            $this->createTable(InsightsUpdateRecord::TABLE, [
+                'id' => $this->primaryKey(),
+                'collection' => $this->string(64)->notNull(),
+                'day' => $this->date()->notNull(),
+                'dateCreated' => $this->dateTime()->notNull(),
+                'dateUpdated' => $this->dateTime()->notNull(),
+                'uid' => $this->uid(),
+            ]);
+            $this->createIndex(null, InsightsUpdateRecord::TABLE, ['collection', 'day'], true);
         }
     }
 }

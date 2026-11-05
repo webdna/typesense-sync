@@ -25,6 +25,7 @@ use webdna\typesensesync\models\Rule;
 use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\models\Stopword;
 use webdna\typesensesync\models\SynonymGroup;
+use webdna\typesensesync\records\InsightsUpdateRecord;
 use webdna\typesensesync\records\RuleRecord;
 use webdna\typesensesync\records\SearchCountRecord;
 use webdna\typesensesync\records\StopwordRecord;
@@ -70,6 +71,7 @@ class RulesTest extends Unit
         Db::delete(SynonymRecord::TABLE);
         Db::delete(StopwordRecord::TABLE);
         Db::delete(SearchCountRecord::TABLE);
+        Db::delete(InsightsUpdateRecord::TABLE);
 
         $this->admin = $this->plugin->client->createClient($this->settings(), 0);
         $key = $this->admin->keys->create(['description' => $this->prefix . 'search', 'actions' => ['documents:search'], 'collections' => ['*']]);
@@ -90,6 +92,7 @@ class RulesTest extends Unit
         Db::delete(SynonymRecord::TABLE);
         Db::delete(StopwordRecord::TABLE);
         Db::delete(SearchCountRecord::TABLE);
+        Db::delete(InsightsUpdateRecord::TABLE);
         Db::delete(Table::QUEUE);
         TestCollections::deleteAll($this->admin, $this->prefix);
 
@@ -492,12 +495,15 @@ class RulesTest extends Unit
         Db::insert(StopwordRecord::TABLE, ['collection' => 'gone', 'word' => 'the']);
         Db::insert(StopwordRecord::TABLE, ['collection' => 'gone', 'word' => 'near']);
         Db::insert(SearchCountRecord::TABLE, ['collection' => 'gone', 'kind' => SearchCountRecord::KIND_POPULAR, 'query' => 'garden', 'day' => '2026-11-05', 'total' => 3, 'added' => 3]);
+        Db::upsert(InsightsUpdateRecord::TABLE, ['collection' => 'gone', 'day' => '2026-11-05']);
+        Db::upsert(InsightsUpdateRecord::TABLE, ['collection' => 'content', 'day' => '2026-11-05']);
 
         $expected = ['rules' => 0, 'synonyms' => 0, 'stopwords' => 2, 'searchCounts' => 1];
         $this->assertSame(['gone' => $expected], $this->rules()->orphans());
         $this->assertSame($expected, $this->rules()->prune('gone'));
         $this->assertSame([], $this->rules()->orphans());
         $this->assertSame(['the'], array_map(fn(Stopword $s) => $s->word, $this->rules()->getStopwords('content')), 'a declared collection keeps its words');
+        $this->assertSame(['content'], (new Query())->select('collection')->from(InsightsUpdateRecord::TABLE)->column(), 'the record of its updates goes too, so a collection declared again starts afresh (BR-15)');
     }
 
     public function testUninstallDropsTheTablesAndLeavesTheSetsLinked(): void

@@ -10,13 +10,15 @@ use webdna\typesensesync\migrations\Install;
 use webdna\typesensesync\migrations\m261029_000000_rules;
 use webdna\typesensesync\migrations\m261030_000000_rule_synonyms;
 use webdna\typesensesync\migrations\m261105_000000_insights;
+use webdna\typesensesync\migrations\m261105_000001_insights_updates;
+use webdna\typesensesync\records\InsightsUpdateRecord;
 use webdna\typesensesync\records\RuleRecord;
 use webdna\typesensesync\records\SearchCountRecord;
 use webdna\typesensesync\records\StopwordRecord;
 use webdna\typesensesync\records\SynonymRecord;
 
 /**
- * The plugin's four tables: made on install, made on an upgrade from 1.0.x or 1.1.x, and dropped
+ * The plugin's five tables: made on install, made on an upgrade from 1.0.x or 1.1.x, and dropped
  * on uninstall (rules BR-20, insights BR-7). Each test leaves every table in place for the rest of
  * the suite.
  */
@@ -87,6 +89,24 @@ class MigrationsTest extends Unit
         }
     }
 
+    public function testASiteThatRanThe12UpgradeEarlyGainsTheUpdatesTable(): void
+    {
+        // Made after m261105_000000_insights first ran on development sites (task 3.2).
+        Craft::$app->getDb()->createCommand()->dropTable(InsightsUpdateRecord::TABLE)->execute();
+        $this->assertTablesExist(false, InsightsUpdateRecord::TABLE);
+
+        $this->assertTrue((new m261105_000001_insights_updates())->safeUp());
+        $this->assertTrue((new m261105_000001_insights_updates())->safeUp(), 'a second run finds the table');
+
+        $this->assertTablesExist(true);
+        $this->assertUniqueIndex(InsightsUpdateRecord::TABLE, ['collection', 'day']);
+
+        ob_start();
+        $reverted = (new m261105_000001_insights_updates())->safeDown();
+        ob_end_clean();
+        $this->assertFalse($reverted);
+    }
+
     public function testTheSynonymsUpgradeAddsTheOptionOffForExistingRules(): void
     {
         // Regression row 6 (BR-23): a rules table made before 1.1's option, with a rule in it.
@@ -117,7 +137,7 @@ class MigrationsTest extends Unit
         $db = Craft::$app->getDb();
         $db->getSchema()->refresh();
 
-        foreach ($tables ?: [RuleRecord::TABLE, SynonymRecord::TABLE, StopwordRecord::TABLE, SearchCountRecord::TABLE] as $table) {
+        foreach ($tables ?: [RuleRecord::TABLE, SynonymRecord::TABLE, StopwordRecord::TABLE, SearchCountRecord::TABLE, InsightsUpdateRecord::TABLE] as $table) {
             $this->assertSame($exist, $db->tableExists($table), $table);
         }
     }

@@ -13,7 +13,7 @@ related: [2026-09-30-typesense-sync.md, 2026-10-29-typesense-rules.md, _scope/se
 
 # Stopwords, presets and search insights
 
-> **Status:** approved - **Version:** 1.0.1 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
+> **Status:** approved - **Version:** 1.0.3 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
 > Editors can see what people search for and what finds nothing, fix a failed search in two clicks,
 > and tell search which words to ignore; developers can set how search behaves in one place.
 
@@ -174,6 +174,18 @@ rejected: a search that was popular two years ago would top the list for ever.
 
 Unique key on (collection, kind, query, day), with indexes on (collection, kind, day).
 
+**`typesensesync_insightsupdates`**: one row per collection and day the daily update ran.
+
+| Field | Type | Notes |
+|---|---|---|
+| id, dateCreated, dateUpdated, uid | Craft standard | `dateUpdated` is the day's latest run |
+| collection | string(64) | Collection config handle |
+| day | date | UTC day of the update |
+
+Unique key on (collection, day). An update that finds no searches writes no counts, so only this
+table says a collection has been updated before (BR-14, BR-15), which day the next update compares
+against, when figures were last updated (BR-13) and since when nothing has been found (BR-23).
+
 **Why this shape.** A period's figure is `SUM(added)` over its days, so a 90-day screen is one grouped
 query and never a replay of history. `total` is kept only so the next update can work out its
 `added`. Stopwords are one row per word, not one list, so the unique key stops duplicates and an
@@ -181,8 +193,9 @@ import merges without parsing. There is no per-word on/off switch: a stopword is
 add back. Presets have no table, because they live in config.
 
 **On deletion.** A collection removed from config leaves its stopwords and counts in place. They are
-listed as orphaned and deleted by `rules/prune` (BR-6). Counts older than 400 days are deleted by the
-daily update (BR-17). Uninstall drops both tables (BR-7).
+listed as orphaned and deleted by `rules/prune` (BR-6), which deletes its update record with them
+(not counted: on its own it holds nothing worth listing). Counts and update records older than 400
+days are deleted by the daily update (BR-17). Uninstall drops all three tables (BR-7).
 
 ---
 
@@ -196,7 +209,7 @@ daily update (BR-17). Uninstall drops both tables (BR-7).
 | BR-4 | Stopwords take part in the set state the section, the utility and `collections/status` already report (in step, out of step, missing). Apply pushes an out-of-step set. Craft wins on drift, as for rules. |
 | BR-5 | Export adds a `stopwords` list (strings, alphabetical) and keeps `version: 1`. Import replaces a collection's stopwords **only when the file has the key**, so a 1.1 file leaves them untouched. Adopt gains `--stopword-set=<name>`: it adds that set's words (refusing any that break BR-2 and listing them) and never deletes the source set. |
 | BR-6 | Stopwords and search counts for an undeclared collection are listed as orphaned with its rules, and `rules/prune <handle> --confirm=<handle>` deletes them too. |
-| BR-7 | Uninstall drops both new tables. It leaves the Typesense stopwords sets, presets and insights rules in place. The README says how to remove them. |
+| BR-7 | Uninstall drops the three new tables. It leaves the Typesense stopwords sets, presets and insights rules in place. The README says how to remove them. |
 | BR-8 | A collection's `presets` config is a map of handle to search parameters. Each is pushed as `<live alias>_<handle>` by apply and setup (`PUT /presets/<name>`), compared after normalising, and reported per collection by status and the utility (in step, differs, missing). A preset on the server under the collection's prefix but not declared is listed as unmanaged and never deleted. |
 | BR-9 | A preset may not set `collection`, `q`, `filter_by`, `exclude_fields`, `expires_at`, `stopwords` or `preset`, which the plugin or the request owns, or `searches` (multi-search presets, §2). `Settings::getProblems()` names any of these, and any non-scalar value, so a bad preset is reported before it is pushed. |
 | BR-10 | A collection's `search.preset` names the preset every scoped key for it embeds. A caller can name another declared preset (`searchConfig(handle, {preset: 'x'})`). An undeclared one returns null, logged with a warning, like an invalid key. A parameter the browser sends explicitly overrides the preset's value. That is Typesense's own precedence, probed on 30.0 for a request and re-probed for a key in task 2.1. |
@@ -405,7 +418,7 @@ browser pass (task 5.1).
 | TN-17 | Count rows 401 days old when the update runs | Deleted. Rows 399 days old are kept (BR-17) |
 | TN-19 | `craft up` with insights declared and no rules on the server | Nothing is written to Typesense; the rules appear at the next `collections/apply` or daily update (BR-24, BR-25) |
 | TN-21 | An insights rule deleted in the Typesense dashboard | The next daily update recreates it; an existing rule with other settings is left alone (BR-25) |
-| TN-18 | Uninstall | Both new tables dropped. Typesense sets, presets and insights rules untouched (BR-7) |
+| TN-18 | Uninstall | The three new tables dropped. Typesense sets, presets and insights rules untouched (BR-7) |
 
 ### Automated checks
 
@@ -683,9 +696,50 @@ in flight at once.
       `remove` takes both kinds; TN-6 with insights the only analytics - status, utility, dry run,
       only the insights rules deleted and never a hand-made one, destinations kept; setup retires).
       B5 #1 green on 8.2 + 8.4: 309 unit + 186 integration; #2 no output; #3 valid.
-- [ ] **3.2 The daily update** - new `src/services/Insights.php` (update, periodCounts, lastUpdated),
+- [x] **3.2 The daily update** - new `src/services/Insights.php` (update, periodCounts, lastUpdated),
       `src/jobs/UpdateInsights.php`, `src/console/controllers/InsightsController.php`
       Rules: BR-12 to BR-17 · Verify: B5 #1, TS-5, TN-7, TN-8, TN-9, TN-12, TN-14
+      *As built (5 Nov 2026):* component `insights` (`Insights`): `getCollections()` (handles with
+      insights on, from `Settings::getInsightsRules()`), `update(?handle, ?today)` returning one
+      `{collection, day, first, popular, nohits, error}` per collection, `periodCounts(handle, kind,
+      days, ?today, limit = 50)` returning `{query, searches, previous, change}` (`change` null =
+      *New*; a search with 0 in the period is not listed), `lastUpdated(handle)`, static
+      `added(total, previous)` (BR-14, the one place the arithmetic lives), constants `PERIODS`,
+      `LIST_LIMIT`, `RETENTION_DAYS`. **§4 departure, now in §4: a third table,
+      `typesensesync_insightsupdates`** (collection, day, unique together), because an update that
+      finds no searches writes no counts, yet BR-14 needs "has been updated before", BR-13 a time
+      and BR-23 a first day. The previous update is `max(day) < today` in that table, never the last
+      day that had counts; the record is written in the same transaction as the counts, after them,
+      so a half-written day is never compared against. Added to `Install::createTables()` and a new
+      `m261105_000001_insights_updates` for sites that already ran `m261105_000000` (craft5);
+      `schemaVersion` 1.2.0.1. `rules/prune` deletes it uncounted (orphans() shape unchanged); the
+      update ages it out with the counts. **Reading:** each list `q=*` sorted `count:desc`, pages of
+      250 up to the rule's limit, ignored queries out (raw and trimmed), a query cut to the column's
+      255 characters keeping its highest count; both lists are read before anything is written, so
+      TN-14 leaves the collection untouched and no update is recorded for the day; a list not made
+      yet reads as empty (3.3 makes it first). **Writing:** in one transaction per collection,
+      today's rows not in the list deleted (a search gone since an earlier run today), the rest
+      `Db::upsert` on the unique key (BR-16); a deadlock in a true race rolls one run back, which
+      then exits 1 or retries, and the other's rows stand. Expired counts and update records go on
+      every run, for every collection (`day < today - 400`). **Command** `insights/update [<handle>]`:
+      nothing on → exit 0 with a line; a handle not declared or with insights off → 64; unreachable
+      → 1; one line per collection ("first update, a starting point…" / "updated for <day>…").
+      **Job** `UpdateInsights` (`collection` or null), retryable, 3 attempts, TTR 600, throws
+      `SyncException` naming each failed collection; the BR-13 lock is 4.2's. **For 4.2:** BR-23's
+      start date is `min(day)` in the updates table and "nothing found" is no counts rows for the
+      collection; neither has a method yet. **Known limit:** MySQL 8's default collation is accent-
+      and case-insensitive, so "café" and "cafe" share a unique key and the later (lower-count) one
+      overwrites the day's row; Typesense lower-cases, so case is not an issue. Tests: unit
+      `services/InsightsTest` (5 `added` cases, the retry policy); integration `InsightsTest` (13:
+      TS-5 steps 2-5 from fixture lists - **Typesense merges one client's repeated searches, so the
+      period maths writes `{q, count}` into the lists directly** - plus TS-5 1-2 end to end through
+      setup and real searches, TN-7, TN-8, TN-9, TN-12, paging and the limit, a missing list, TN-14
+      for the service, command and job, TN-17, BR-18's top 50 and ties, the command's refusals);
+      `MigrationsTest` +1 and five tables; `RulesTest` prune clears the update record. **BR-14
+      mutation-checked:** no "total fell" rule (unit failure; integration error on the unsigned
+      column), first update not a starting point (3 failures), previous day taken as `<=` today
+      (1 failure). 7 new strings. B5 #1 green on 8.2 + 8.4: 315 unit + 200 integration; #2 no
+      output; #3 valid.
 - [ ] **3.3 Self-repair and the deploy step** - `Insights::update()` (create missing insights rules
       before reading; never change one), README deploy-step section
       Rules: BR-24, BR-25 · Verify: B5 #1, TS-10, TN-19, TN-21
@@ -831,6 +885,7 @@ docker compose run --rm php composer validate --strict --no-plugins
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-11-05 | 1.0.3 | Task 3.2: §4 gains `typesensesync_insightsupdates` (an update that finds nothing leaves no counts, yet BR-13, BR-14 and BR-23 need to know it ran); BR-7 and TN-18 say three tables | Claude |
 | 2026-11-05 | 1.0.2 | Task 1.5 probe: 30.0 reads a stopwords set back split, stripped of punctuation and folded to ASCII, so TS-9 step 4's phrase arrives as two words; step 4 reworded, stopwords compared as Typesense folds them (BR-4) | Claude |
 | 2026-11-05 | 1.0.1 | Task 1.2 probes: BR-1 an empty stopwords set is pushed as one placeholder word (30.0 refuses an empty list, and a missing set fails every search); B3 guardrail added | Claude |
 | 2026-11-05 | 1.0 | Approved by Sam | Sam Birch |

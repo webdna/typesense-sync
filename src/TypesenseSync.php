@@ -28,6 +28,7 @@ use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\services\Analytics;
 use webdna\typesensesync\services\Client;
 use webdna\typesensesync\services\Collections;
+use webdna\typesensesync\services\Insights;
 use webdna\typesensesync\services\Presets;
 use webdna\typesensesync\services\Rules;
 use webdna\typesensesync\services\RulesTransfer;
@@ -55,6 +56,7 @@ use yii\base\Event;
  * @property-read Collections $collections
  * @property-read Search $search
  * @property-read Analytics $analytics
+ * @property-read Insights $insights
  * @property-read Rules $rules
  * @property-read Presets $presets
  * @property-read RulesTransfer $rulesTransfer
@@ -78,7 +80,7 @@ class TypesenseSync extends Plugin
      */
     public const SECTION_URI = 'typesense';
 
-    public string $schemaVersion = '1.2.0';
+    public string $schemaVersion = '1.2.0.1';
 
     public bool $hasCpSettings = true;
 
@@ -95,6 +97,7 @@ class TypesenseSync extends Plugin
                 'collections' => Collections::class,
                 'search' => Search::class,
                 'analytics' => Analytics::class,
+                'insights' => Insights::class,
                 'rules' => Rules::class,
                 'presets' => Presets::class,
                 'rulesTransfer' => RulesTransfer::class,

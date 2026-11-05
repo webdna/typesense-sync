@@ -502,4 +502,11 @@ return [
     'Deleted {name}: insights are off for this collection.' => 'Deleted {name}: insights are off for this collection.',
     'Insights rules of collections with insights off, which apply deletes: {names}' => 'Insights rules of collections with insights off, which apply deletes: {names}',
     'Insights are off, but their rules are still on the server: {names}' => 'Insights are off, but their rules are still on the server: {names}',
+    'Collection “{collection}” has no name to read its insights from.' => 'Collection “{collection}” has no name to read its insights from.',
+    'Updating search insights' => 'Updating search insights',
+    'Insights are off for “{collection}”; nothing to update.' => 'Insights are off for “{collection}”; nothing to update.',
+    'No collection has insights switched on; nothing to update.' => 'No collection has insights switched on; nothing to update.',
+    'Nothing was updated: {error}' => 'Nothing was updated: {error}',
+    'first update, a starting point for {day}: {popular, plural, =1{1 popular search} other{# popular searches}} and {nohits, plural, =1{1 search} other{# searches}} with no results. Figures start from the next update.' => 'first update, a starting point for {day}: {popular, plural, =1{1 popular search} other{# popular searches}} and {nohits, plural, =1{1 search} other{# searches}} with no results. Figures start from the next update.',
+    'updated for {day}: {popular, plural, =1{1 popular search} other{# popular searches}} and {nohits, plural, =1{1 search} other{# searches}} with no results.' => 'updated for {day}: {popular, plural, =1{1 popular search} other{# popular searches}} and {nohits, plural, =1{1 search} other{# searches}} with no results.',
 ];
