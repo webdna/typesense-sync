@@ -327,6 +327,7 @@ return [
     'Sets made outside Craft. They stay linked through every apply and rebuild.' => 'Sets made outside Craft. They stay linked through every apply and rebuild.',
     'Rules for undeclared collections' => 'Rules for undeclared collections',
     'Manage Typesense rules' => 'Manage Typesense rules',
+    'View search insights' => 'View search insights',
     'Typesense' => 'Typesense',
     'Could not delete it.' => 'Could not delete it.',
     'Rule deleted.' => 'Rule deleted.',

@@ -11,6 +11,7 @@ use webdna\typesensesync\models\SynonymGroup;
 use webdna\typesensesync\services\Rules;
 use webdna\typesensesync\TypesenseSync;
 use yii\web\BadRequestHttpException;
+use yii\web\ForbiddenHttpException;
 use yii\web\NotFoundHttpException;
 use yii\web\Response;
 
@@ -18,8 +19,9 @@ use yii\web\Response;
  * What the Typesense section's controllers (rules, synonyms, stopwords) share: who may ask, which collection is meant, and
  * how a write goes live.
  *
- * Every request is CP-only and needs *Manage Typesense rules* (BR-13); without it Craft answers
- * 403 before an action runs. Every action but the GET screens is POST and CSRF-checked. Only
+ * Every request is CP-only and needs its action's own permission (BR-13, BR-20): *Manage
+ * Typesense rules* unless the controller says otherwise in `permissions()`; without one of them
+ * the request is answered 403 before the action runs. Every action but the GET screens is POST and CSRF-checked. Only
  * declared collections are reachable, so rows kept for an undeclared one are neither shown nor
  * edited here (BR-21).
  *
@@ -38,6 +40,13 @@ abstract class SectionController extends Controller
      */
     protected const SCREENS = ['collections', 'collection', 'index', 'edit'];
 
+    /**
+     * The Insights tab's key beside `Rules::KINDS` in a tab URL and the layout's tabs.
+     *
+     * @since 1.2.0
+     */
+    public const TAB_INSIGHTS = 'insights';
+
     protected array|int|bool $allowAnonymous = self::ALLOW_ANONYMOUS_NEVER;
 
     /**
@@ -52,13 +61,62 @@ abstract class SectionController extends Controller
         }
 
         $this->requireCpRequest();
-        $this->requirePermission(TypesenseSync::PERMISSION_RULES);
+        $this->requireAnyPermission($this->permissions($action->id));
 
         if (!in_array($action->id, static::SCREENS, true)) {
             $this->requirePostRequest();
         }
 
         return true;
+    }
+
+    /**
+     * The permissions that open an action, any one of them enough (BR-20). Every action of the
+     * rules, synonyms and stopwords needs *Manage Typesense rules*; a controller widens one
+     * action by overriding this, never by skipping the check.
+     *
+     * @return list<string>
+     * @since 1.2.0
+     */
+    protected function permissions(string $actionId): array
+    {
+        return [TypesenseSync::PERMISSION_RULES];
+    }
+
+    /**
+     * 403 unless the user holds one of the permissions, as Craft's `requirePermission()` answers
+     * for one, with Yii's translated message (every exception message is translated).
+     *
+     * @param list<string> $permissions
+     * @throws ForbiddenHttpException
+     */
+    protected function requireAnyPermission(array $permissions): void
+    {
+        if (!TypesenseSync::canAny(Craft::$app->getUser(), $permissions)) {
+            throw new ForbiddenHttpException(Craft::t('yii', 'You are not allowed to perform this action.'));
+        }
+    }
+
+    /**
+     * Whether the signed-in user may manage rules, synonyms and stopwords: their tabs and the
+     * Add buttons show only then (BR-20).
+     *
+     * @since 1.2.0
+     */
+    protected static function canManageRules(): bool
+    {
+        return Craft::$app->getUser()->checkPermission(TypesenseSync::PERMISSION_RULES);
+    }
+
+    /**
+     * The tab a collection opens on: Rules for someone who manages them, as since 1.1, and
+     * Insights for someone who may only view those (BR-20).
+     *
+     * @since 1.2.0
+     */
+    protected static function landingTab(): string
+    {
+        return self::canManageRules() ? Rules::KIND_RULES : self::TAB_INSIGHTS;
     }
 
     /**
@@ -267,6 +325,7 @@ abstract class SectionController extends Controller
             'collection' => $collection,
             'collections' => array_keys(self::plugin()->targets->getSettings()->getCollectionConfigs()),
             'kind' => $this->kind(),
+            'canManageRules' => self::canManageRules(),
             'state' => $state,
             'banner' => self::banner($state),
             'sectionUri' => TypesenseSync::SECTION_URI,

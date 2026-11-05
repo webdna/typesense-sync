@@ -27,8 +27,20 @@ class RulesController extends SectionController
     }
 
     /**
+     * The landing page and a collection's address open for either permission (BR-20); they only
+     * lead on, to a tab the user may see. Everything else here needs *Manage Typesense rules*.
+     */
+    protected function permissions(string $actionId): array
+    {
+        return in_array($actionId, ['collections', 'collection'], true)
+            ? TypesenseSync::SECTION_PERMISSIONS
+            : parent::permissions($actionId);
+    }
+
+    /**
      * `admin/typesense`: the declared collections with their counts and state, or straight to the
-     * only one. Undeclared collections are not listed (BR-21).
+     * only one, each on the tab the user lands on (BR-20). Undeclared collections are not listed
+     * (BR-21).
      */
     public function actionCollections(): Response
     {
@@ -41,7 +53,7 @@ class RulesController extends SectionController
         $handles = array_keys($settings->getCollectionConfigs());
 
         if (count($handles) === 1) {
-            return $this->redirect(self::tabUrl($handles[0], Rules::KIND_RULES));
+            return $this->redirect(self::tabUrl($handles[0], self::landingTab()));
         }
 
         $rules = self::plugin()->rules;
@@ -50,7 +62,7 @@ class RulesController extends SectionController
         foreach ($handles as $handle) {
             $collections[] = [
                 'handle' => $handle,
-                'url' => self::tabUrl($handle, Rules::KIND_RULES),
+                'url' => self::tabUrl($handle, self::landingTab()),
                 'rules' => count($rules->getRules($handle)),
                 'synonyms' => count($rules->getSynonymGroups($handle)),
                 'stopwords' => count($rules->getStopwords($handle)),
@@ -64,11 +76,12 @@ class RulesController extends SectionController
     }
 
     /**
-     * `admin/typesense/<collection>`: its Rules tab.
+     * `admin/typesense/<collection>`: its Rules tab, or Insights for someone who may only view
+     * those (BR-20).
      */
     public function actionCollection(string $collection): Response
     {
-        return $this->redirect(self::tabUrl($this->requireCollection($collection), Rules::KIND_RULES));
+        return $this->redirect(self::tabUrl($this->requireCollection($collection), self::landingTab()));
     }
 
     /**

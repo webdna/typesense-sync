@@ -773,9 +773,33 @@ in flight at once.
       **Mutation-checked:** without the "exists, leave it" guard TS-10 step 3 fails; without the
       apply step TS-10 step 1 fails. B5 #1 green on 8.2 + 8.4: 315 unit + 204 integration; #2 no
       output; #3 valid.
-- [ ] **4.1 Permission** - `TypesenseSync.php` (`PERMISSION_INSIGHTS`, nav for either permission),
+- [x] **4.1 Permission** - `TypesenseSync.php` (`PERMISSION_INSIGHTS`, nav for either permission),
       `src/web/SectionController.php` (per-controller permission, not one for all)
       Rules: BR-20 · Verify: B5 #1, TS-7, TN-11, regression row 5
+      *As built (5 Nov 2026):* `PERMISSION_INSIGHTS = 'typesense-sync:viewInsights'` (*View search
+      insights*) is registered beside `manageRules` under the one heading, not nested in it.
+      `TypesenseSync::SECTION_PERMISSIONS` (both) opens the nav item, through the new static
+      `TypesenseSync::canAny(WebUser, list)`. **Per action, not per controller:** the base's
+      `beforeAction()` calls `requireAnyPermission($this->permissions($action->id))` (403, Yii's
+      translated "not allowed" message); `permissions()` defaults to `[manageRules]`, and only `RulesController`
+      widens `collections` and `collection` to both. 4.2's `InsightsController` overrides it to
+      both for its screen. `SectionController::TAB_INSIGHTS = 'insights'` is the tab key beside
+      `Rules::KINDS`; `landingTab()` is Rules for a manager (unchanged from 1.1) and Insights
+      otherwise, used by the single-collection redirect, the collection address and each row of
+      the collections page. `tabVariables()` gains `canManageRules`, and the layout shows Rules,
+      Synonyms and Stopwords only when it is true; 4.2 adds the Insights tab for either. **Until
+      4.2 lands, a view-only user's landing URL `typesense/<c>/insights` has no route (404)** -
+      the gap closes with 4.2's URL rule. The collections page shows a viewer the same counts and
+      set states as a manager. TS-7 step 1's "Insights only" tab strip and step 3 (a manager opens
+      Insights with the Add buttons) need the tab, so they are 4.2's; here the layout's half is
+      tested by rendering it with `canManageRules: false`. 1 new string. Tests: `RulesControllerTest`
+      registration test now asserts both permissions; +3 (TS-7 steps 1-2 + TN-11: nav, both
+      redirects to Insights, every rules/synonyms/stopwords screen and all eleven POST actions 403
+      with nothing written, pushed or queued, the multi-collection page linking to Insights only;
+      regression row 5: a manager's redirects land on Rules and the three tabs render; the layout
+      without `canManageRules`). **Mutation-checked:** the base default widened to both, the nav
+      back on `manageRules` alone, the landing always Rules, and the layout unfiltered each fail a
+      test. B5 #1 green on 8.2 + 8.4: 315 unit + 207 integration; #2 no output; #3 valid.
 - [ ] **4.2 Insights tab** - `src/controllers/InsightsController.php` (web), `src/templates/insights/_index.twig`,
       prefill handling in `RulesController::actionEdit` and `SynonymsController::actionEdit`, the
       queue-on-visit lock; craft5 view-only user

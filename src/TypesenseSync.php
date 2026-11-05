@@ -22,6 +22,7 @@ use craft\services\Utilities;
 use craft\web\twig\variables\Cp;
 use craft\web\twig\variables\CraftVariable;
 use craft\web\UrlManager;
+use craft\web\User as WebUser;
 use Throwable;
 use webdna\typesensesync\elements\actions\Sync as SyncAction;
 use webdna\typesensesync\models\Settings;
@@ -69,10 +70,26 @@ class TypesenseSync extends Plugin
     public const HANDLE = 'typesense-sync';
 
     /**
-     * The one permission behind the Typesense section: its nav item, every screen and every
-     * action (BR-13). Admins always have it.
+     * The permission behind the Typesense section's rules, synonyms and stopwords: their screens
+     * and every action (BR-13). It also opens Insights, since the editors who fix searches need
+     * to see them (BR-20). Admins always have it.
      */
     public const PERMISSION_RULES = 'typesense-sync:manageRules';
+
+    /**
+     * Insights alone: the nav item, the collections page and each collection's Insights tab, and
+     * nothing else in the section (BR-20). Admins always have it.
+     *
+     * @since 1.2.0
+     */
+    public const PERMISSION_INSIGHTS = 'typesense-sync:viewInsights';
+
+    /**
+     * Either opens the section: its nav item and the collections page (BR-20).
+     *
+     * @since 1.2.0
+     */
+    public const SECTION_PERMISSIONS = [self::PERMISSION_RULES, self::PERMISSION_INSIGHTS];
 
     /**
      * The section's first URL segment. Not the plugin handle: Craft gates a path starting with a
@@ -129,9 +146,9 @@ class TypesenseSync extends Plugin
 
     /**
      * The Typesense CP section (BR-13, BR-19). It is not Craft's `hasCpSection`, which would add
-     * an `accessPlugin-typesense-sync` permission beside `manageRules`; the nav item is added
-     * here and shown only to holders of the one permission while the connection is configured.
-     * The controllers check the permission again on every request.
+     * an `accessPlugin-typesense-sync` permission beside its own two; the nav item is added here
+     * and shown to holders of either permission while the connection is configured (BR-20). The
+     * controllers check each action's own permission again on every request.
      */
     private function registerSection(): void
     {
@@ -140,6 +157,7 @@ class TypesenseSync extends Plugin
                 'heading' => Craft::t('typesense-sync', 'Typesense Sync'),
                 'permissions' => [
                     self::PERMISSION_RULES => ['label' => Craft::t('typesense-sync', 'Manage Typesense rules')],
+                    self::PERMISSION_INSIGHTS => ['label' => Craft::t('typesense-sync', 'View search insights')],
                 ],
             ];
         });
@@ -172,8 +190,8 @@ class TypesenseSync extends Plugin
     }
 
     /**
-     * The section's nav item, or null for someone without the permission (BR-13) or while the
-     * connection is not configured (BR-19).
+     * The section's nav item, or null for someone holding neither permission (BR-13, BR-20) or
+     * while the connection is not configured (BR-19).
      *
      * @return array{label: string, url: string, icon: string}|null
      */
@@ -181,7 +199,7 @@ class TypesenseSync extends Plugin
     {
         $user = Craft::$app->getUser();
 
-        if ($user->getIsGuest() || !$user->checkPermission(self::PERMISSION_RULES) || !$this->targets->getSettings()->isConfigured()) {
+        if ($user->getIsGuest() || !self::canAny($user, self::SECTION_PERMISSIONS) || !$this->targets->getSettings()->isConfigured()) {
             return null;
         }
 
@@ -190,6 +208,23 @@ class TypesenseSync extends Plugin
             'url' => self::SECTION_URI,
             'icon' => 'magnifying-glass',
         ];
+    }
+
+    /**
+     * Whether the signed-in user holds any of the permissions. Admins hold them all.
+     *
+     * @param list<string> $permissions
+     * @since 1.2.0
+     */
+    public static function canAny(WebUser $user, array $permissions): bool
+    {
+        foreach ($permissions as $permission) {
+            if ($user->checkPermission($permission)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

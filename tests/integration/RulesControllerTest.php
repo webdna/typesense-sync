@@ -126,15 +126,96 @@ class RulesControllerTest extends Unit
 
     // BR-13 ------------------------------------------------------------------------------------
 
-    public function testThePermissionIsRegisteredUnderOneLabel(): void
+    public function testThePermissionsAreRegisteredUnderOneHeading(): void
     {
         $event = new RegisterUserPermissionsEvent(['permissions' => []]);
         Event::trigger(UserPermissions::class, UserPermissions::EVENT_REGISTER_PERMISSIONS, $event);
         $ours = array_values(array_filter($event->permissions, fn($group) => isset($group['permissions'][TypesenseSync::PERMISSION_RULES])));
 
         $this->assertCount(1, $ours);
-        $this->assertSame(['label' => 'Manage Typesense rules'], $ours[0]['permissions'][TypesenseSync::PERMISSION_RULES]);
-        $this->assertCount(1, $ours[0]['permissions'], 'one permission, nothing else under it');
+        $this->assertSame([
+            TypesenseSync::PERMISSION_RULES => ['label' => 'Manage Typesense rules'],
+            TypesenseSync::PERMISSION_INSIGHTS => ['label' => 'View search insights'],
+        ], $ours[0]['permissions'], 'two permissions side by side, neither nested in the other (BR-20)');
+        $this->assertSame('typesense-sync:viewInsights', TypesenseSync::PERMISSION_INSIGHTS);
+    }
+
+    // BR-20 ------------------------------------------------------------------------------------
+
+    public function testAViewOnlyUserOpensTheSectionButNoRulesSynonymsOrStopwords(): void
+    {
+        // TS-7 steps 1-2, TN-11.
+        $rule = $this->savedRule('garden');
+        $group = $this->savedGroup(['care home', 'nursing home']);
+        $this->savedStopword('the');
+        $this->plugin->rules->push('content');
+        $before = $this->setItems();
+        $user = $this->user(['accessCp', TypesenseSync::PERMISSION_INSIGHTS]);
+
+        $this->assertSame(['label' => 'Typesense', 'url' => 'typesense', 'icon' => 'magnifying-glass'], $this->navItem($user), 'the nav item shows');
+
+        // One collection: straight to its Insights tab, never to Rules.
+        $insights = UrlHelper::cpUrl('typesense/content/insights');
+        $this->assertSame($insights, $this->dispatch('rules/collections', [], $user, ['method' => 'GET'])->getHeaders()->get('Location'));
+        $this->assertSame($insights, $this->dispatch('rules/collection', ['collection' => 'content'], $user, ['method' => 'GET'])->getHeaders()->get('Location'));
+
+        foreach ($this->screens($rule, $group) as [$route, $params]) {
+            if (in_array($route, ['rules/collections', 'rules/collection'], true)) {
+                continue;
+            }
+
+            $this->assertRefused(ForbiddenHttpException::class, $route, $params, $user, ['method' => 'GET']);
+        }
+
+        foreach (self::ACTIONS as $action) {
+            $this->assertRefused(ForbiddenHttpException::class, $action, $this->validBody($action, $rule, $group), $user);
+        }
+
+        $this->assertSame([$rule->id], $this->ruleIds(), 'nothing added or deleted');
+        $this->assertSame('garden', $this->plugin->rules->getRuleById((int)$rule->id)?->query);
+        $this->assertSame(['care home', 'nursing home'], $this->plugin->rules->getSynonymGroupById((int)$group->id)?->words);
+        $this->assertSame(1, (int)StopwordRecord::find()->count(), 'no stopword added or deleted');
+        $this->assertSame($before, $this->setItems(), 'nothing pushed');
+        $this->assertSame(0, $this->countJobs(), 'nothing queued');
+
+        // Several collections: the page lists them, each leading to its Insights tab.
+        $this->useSettings($this->settings(['collections' => ['content' => [], 'other' => []]]));
+        $response = $this->dispatch('rules/collections', [], $user, ['method' => 'GET']);
+        $this->assertSame(200, $response->getStatusCode());
+        $html = $this->render($response);
+        $this->assertStringContainsString('data-collection="other"', $html);
+        $this->assertStringContainsString('typesense/other/insights', $html);
+        $this->assertStringNotContainsString('typesense/other/rules', $html, 'no row leads to a tab they cannot open');
+    }
+
+    public function testAManagerKeepsEveryScreenAndLandsOnRules(): void
+    {
+        // Regression row 5: manageRules alone loses nothing it had in 1.1.
+        $user = $this->user(['accessCp', TypesenseSync::PERMISSION_RULES]);
+
+        $this->assertNotNull($this->navItem($user));
+        $this->assertSame(UrlHelper::cpUrl('typesense/content/rules'), $this->dispatch('rules/collections', [], $user, ['method' => 'GET'])->getHeaders()->get('Location'));
+        $this->assertSame(UrlHelper::cpUrl('typesense/content/rules'), $this->dispatch('rules/collection', ['collection' => 'content'], $user, ['method' => 'GET'])->getHeaders()->get('Location'));
+
+        $response = $this->dispatch('rules/index', ['collection' => 'content'], $user, ['method' => 'GET']);
+        $this->assertTrue($this->variables($response)['canManageRules']);
+        $html = $this->render($response);
+
+        foreach (['rules', 'synonyms', 'stopwords'] as $tab) {
+            $this->assertStringContainsString('typesense/content/' . $tab, $html, $tab . ' tab');
+        }
+    }
+
+    public function testATabRenderedWithoutManageRulesShowsNoRulesTabs(): void
+    {
+        // The layout's half of TS-7 step 1, ahead of the Insights tab that renders it for a viewer.
+        $user = $this->user(['accessCp', TypesenseSync::PERMISSION_RULES]);
+        $response = $this->dispatch('rules/index', ['collection' => 'content'], $user, ['method' => 'GET']);
+        $html = Craft::$app->getView()->renderTemplate('typesense-sync/_section/layout.twig', ['canManageRules' => false] + $this->variables($response), View::TEMPLATE_MODE_CP);
+
+        foreach (['rules', 'synonyms', 'stopwords'] as $tab) {
+            $this->assertStringNotContainsString('typesense/content/' . $tab . '"', $html, $tab . ' tab');
+        }
     }
 
     public function testWithoutThePermissionEveryScreenAndActionIs403AndNothingIsWritten(): void
