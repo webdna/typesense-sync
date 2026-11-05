@@ -10,6 +10,7 @@ use Throwable;
 use webdna\typesensesync\jobs\Recreate;
 use webdna\typesensesync\jobs\Reindex;
 use webdna\typesensesync\services\Collections;
+use webdna\typesensesync\services\Presets;
 use webdna\typesensesync\TypesenseSync;
 use webdna\typesensesync\utilities\Utility;
 use yii\web\BadRequestHttpException;
@@ -153,8 +154,29 @@ class UtilityController extends Controller
             }
         }
 
+        // BR-8: the presets its keys name. A refused one is never pushed; the page names why.
+        $presetsPushed = false;
+
+        if ($sets !== null) {
+            try {
+                $presetsPushed = array_filter(self::plugin()->presets->apply($handle), fn(array $preset) => in_array($preset['action'], [Presets::ACTION_CREATE, Presets::ACTION_REPLACE], true)) !== [];
+            } catch (Throwable $e) {
+                Craft::error(sprintf('Pushing the presets of "%s" failed: %s', $handle, $e->getMessage()), TypesenseSync::HANDLE);
+
+                return $this->asFailure(Craft::t('typesense-sync', 'Could not push the presets of “{collection}”: {message}', [
+                    'collection' => $handle,
+                    'message' => $e->getMessage(),
+                ]));
+            }
+        }
+
         $params = ['collection' => $handle, 'name' => (string)$result['collection']];
         $pushed = $sets !== null && $sets['pushed'] ? $sets['message'] : null;
+
+        if ($presetsPushed) {
+            $pushed = trim(($pushed ?? '') . ' ' . Craft::t('typesense-sync', 'Presets pushed.'));
+        }
+
         $then = $pushed !== null ? ' ' . $pushed : '';
 
         return match ($result['action']) {

@@ -179,6 +179,26 @@ docker compose run --rm php composer validate --strict --no-plugins
   `getAll()`, `put(['name' => $name, 'stopwords' => [...]])`, `delete($name)` — no
   `$client->stopwords[$name]`. `put()` sends `name` in the body too, which 30.0 accepts. A missing
   set is `ObjectNotFound`.
+- **A preset that does not exist is silent** (30.0, probed 5 Nov 2026). A search or a scoped key
+  naming a missing preset answers 200 with the server's defaults (10 per page, no sort), unlike a
+  missing stopwords set, so a deleted or never-pushed preset shows only in `Presets::state()`.
+  A preset changed on the server applies at once to keys already signed: a key names a preset,
+  it does not copy it.
+- **Precedence with a preset embedded in a scoped key** (30.0, probed 5 Nov 2026): a parameter the
+  request sends (`per_page`, `sort_by`, `query_by`) overrides the preset's value for it (BR-10);
+  a parameter embedded in the key itself beats the request; and the key's embedded `preset` beats
+  the request's `preset=`, whether that names another preset or is empty. **A key that embeds no
+  `preset` lets the request choose one**, so every key embeds it, `""` when the collection has
+  none — an embedded empty preset also shuts the request's out. In a multi-search the embedded
+  preset applies to each search, and a search's own `per_page` still overrides it.
+- **30.0 accepts any preset value**: `q`, `filter_by`, `collection`, `searches`, `value: []` are all
+  stored, and only a missing `value` is refused ("Parameter `value` is required."). BR-9's checks are
+  the plugin's alone (`CollectionConfig::presetProblems()`). A preset's `filter_by` is ANDed with
+  the key's (it narrows, never widens), and a value reads back exactly as sent — `"5"` stays a
+  string, keys sorted — so compare only through `Presets::matches()`.
+- **`typesense-php` 6's presets API**: `$client->presets->retrieve()` (`{presets: [{name, value}]}`),
+  `upsert($name, ['value' => …])`, `$client->presets[$name]->retrieve()` / `->delete()`; a missing
+  preset is a 404 "Not found.".
 
 ### Tooling
 

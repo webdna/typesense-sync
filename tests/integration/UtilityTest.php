@@ -36,6 +36,7 @@ use webdna\typesensesync\records\RuleRecord;
 use webdna\typesensesync\records\SearchCountRecord;
 use webdna\typesensesync\records\StopwordRecord;
 use webdna\typesensesync\records\SynonymRecord;
+use webdna\typesensesync\services\Presets;
 use webdna\typesensesync\services\Rules;
 use webdna\typesensesync\tests\fixtures\formatters\DocumentFormatter;
 use webdna\typesensesync\tests\fixtures\formatters\WiderFormatter;
@@ -614,6 +615,43 @@ class UtilityTest extends Unit
         $entry->trigger(Element::EVENT_DEFINE_ACTION_MENU_ITEMS, $event);
 
         return array_values(array_filter($event->items, fn($item) => ($item['action'] ?? null) === 'typesense-sync/utility/sync-element'));
+    }
+
+    public function testEachPresetShowsItsStateAndApplyPushesIt(): void
+    {
+        // BR-8 through the utility: read only, with Apply pushing a missing or changed preset.
+        $user = $this->user(['accessCp', Utility::PERMISSION]);
+        Craft::$app->getUser()->setIdentity($user);
+        $this->useSettings($this->settings(['collections' => ['content' => [
+            'presets' => ['default' => ['per_page' => 5]],
+            'search' => ['preset' => 'default'],
+        ]]]));
+        $this->plugin->collections->apply('content');
+        $this->plugin->rules->apply('content');
+        $name = $this->prefix . 'content_default';
+        $byHand = $this->prefix . 'content_byhand';
+        $this->admin->presets->upsert($byHand, ['value' => ['per_page' => 1]]);
+
+        $row = Utility::variables()['collections'][0];
+        $this->assertSame([Presets::STATE_MISSING], array_column($row['presets'], 'state'));
+        $this->assertSame([$byHand], $row['unmanagedPresets']);
+        $this->assertTrue($row['setsBehind']);
+        $html = $this->render();
+        $this->assertMatchesRegularExpression('/data-ts-preset="default" data-ts-preset-state="missing">\s*<th scope="row">Preset default<\/th>/', $html);
+        $this->assertStringContainsString('Not on the server. Applying pushes it.', $html);
+        $this->assertStringContainsString('data-ts-unmanaged-presets', $html);
+        $this->assertStringContainsString($byHand, $html);
+        $this->assertStringContainsString('data-ts-action="apply"', $html, 'schema and sets up to date, but the preset needs pushing');
+
+        $applied = $this->post('apply', ['collection' => 'content'], $user);
+        $this->assertSame(200, $applied->getStatusCode(), (string)json_encode($applied->data));
+        $this->assertStringContainsString('Presets pushed.', (string)json_encode($applied->data, JSON_UNESCAPED_SLASHES));
+        $this->assertSame(['per_page' => 5], $this->admin->presets[$name]->retrieve()['value']);
+
+        $html = $this->render();
+        $this->assertStringContainsString('data-ts-preset="default" data-ts-preset-state="in-step"', $html);
+        $this->assertStringNotContainsString('data-ts-action="apply"', $html);
+        $this->assertSame(['per_page' => 1], $this->admin->presets[$byHand]->retrieve()['value'], 'never touched');
     }
 
     private function render(): string

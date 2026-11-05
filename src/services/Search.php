@@ -45,7 +45,7 @@ class Search extends Component
     /**
      * Caller parameters the plugin reads rather than embedding as they are.
      */
-    private const OWN_PARAMS = ['filter', 'ttl', 'excludeFields'];
+    private const OWN_PARAMS = ['filter', 'ttl', 'excludeFields', 'preset'];
 
     private ?int $now = null;
 
@@ -151,7 +151,11 @@ class Search extends Component
      * `||` in one cannot widen another. `exclude_fields` is the collection's config plus the
      * caller's and the handlers' additions. `stopwords` is the collection's stopwords set, always,
      * so stopwords apply with no front-end change and the browser cannot switch them off (BR-3).
-     * `expires_at` is now + TTL.
+     * `preset` is the caller's `preset` (a handle the collection declares) or else the collection's
+     * `search.preset`, as its name on the server, and `''` when neither names one (BR-10). A
+     * parameter the browser sends still overrides the preset's value for it, which is Typesense's
+     * own precedence; a request's own `preset=` is ignored. `expires_at` is now + TTL.
+     * An undeclared preset gives no key, as an invalid one would.
      *
      * @param array<string, mixed> $params As for scopedKey().
      * @return array<string, mixed>|null
@@ -161,6 +165,12 @@ class Search extends Component
         $collection = $this->collection($handle);
 
         if ($collection === null || $this->searchKey() === null || $this->liveName($collection) === null) {
+            return null;
+        }
+
+        $preset = $this->presetName($collection, $params);
+
+        if ($preset === null) {
             return null;
         }
 
@@ -223,9 +233,37 @@ class Search extends Component
         // Never left out, even with no stopwords: the set always exists (BR-1), and leaving it out
         // would let a request's own `stopwords=` choose a set.
         $embedded['stopwords'] = $this->plugin()->rules->setName($handle, Rules::KIND_STOPWORDS);
+        // Never left out either: an empty name stops a request's own `preset=` choosing one, which
+        // a key with no `preset` would let it do (probed on 30.0, 5 Nov 2026).
+        $embedded['preset'] = $preset;
         $embedded['expires_at'] = $now + $this->ttl($params);
 
         return $embedded;
+    }
+
+    /**
+     * The preset a key embeds: the caller's handle, else the collection's `search.preset`, as its
+     * name on the server; `''` for none (the caller can ask for none with `preset: ''`). Null,
+     * with a warning, when the handle is not one the collection declares and can push (BR-9,
+     * BR-10, TN-4), so no key names a preset that is not there.
+     *
+     * @param array<string, mixed> $params
+     */
+    private function presetName(CollectionConfig $collection, array $params): ?string
+    {
+        $handle = array_key_exists('preset', $params) && $params['preset'] !== null ? $params['preset'] : $collection->preset;
+
+        if ($handle === null || $handle === '') {
+            return '';
+        }
+
+        if (!is_string($handle) || !array_key_exists($handle, $collection->getValidPresets())) {
+            Craft::warning(sprintf('A scoped key for "%s" was asked for the preset "%s", which the collection does not declare or cannot push; none was made.', $collection->handle, is_scalar($handle) ? (string)$handle : get_debug_type($handle)), TypesenseSync::HANDLE);
+
+            return null;
+        }
+
+        return $collection->getPresetName($handle);
     }
 
     /**

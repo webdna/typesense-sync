@@ -6,6 +6,7 @@ use Craft;
 use craft\base\Utility as BaseUtility;
 use Throwable;
 use webdna\typesensesync\services\Client;
+use webdna\typesensesync\services\Presets;
 use webdna\typesensesync\services\Rules;
 use webdna\typesensesync\TypesenseSync;
 
@@ -55,7 +56,8 @@ class Utility extends BaseUtility
      * answer, or is older than 30.0), `empty` (connected, nothing declared) or `ready`. Once
      * `ready`, `analytics` holds each declared rule's state, or null while analytics is off, and
      * each collection its rule, synonym and stopwords sets' states (`sets`, BR-14) and the sets linked to it
-     * that the plugin does not own (`alsoLinked`, BR-3). `orphans` counts the rows kept for
+     * that the plugin does not own (`alsoLinked`, BR-3), its declared presets' states (`presets`) and
+     * the presets under its name it does not declare (`unmanagedPresets`, BR-8). `orphans` counts the rows kept for
      * collections no longer declared (BR-21), in every state.
      *
      * @return array<string, mixed>
@@ -156,6 +158,8 @@ class Utility extends BaseUtility
             'sets' => [],
             'setsBehind' => false,
             'alsoLinked' => [],
+            'presets' => [],
+            'unmanagedPresets' => [],
             'error' => null,
         ];
 
@@ -178,6 +182,23 @@ class Utility extends BaseUtility
             }
 
             $row['setsBehind'] = array_filter($row['sets'], fn(array $set) => in_array($set['state'], [Rules::STATE_NOT_LIVE, Rules::STATE_OUT_OF_STEP], true)) !== [];
+        } catch (Throwable $e) {
+            $row['error'] ??= $e->getMessage();
+        }
+
+        // BR-8: read only. A preset that is missing or differs offers Apply, which pushes it.
+        try {
+            $presets = $plugin->presets->state($handle);
+
+            foreach ($presets['presets'] as $preset) {
+                $row['presets'][] = $preset + ['description' => Presets::describeState($preset['state'])];
+            }
+
+            $row['unmanagedPresets'] = $presets['unmanaged'];
+
+            if (array_filter($row['presets'], fn(array $preset) => in_array($preset['state'], [Presets::STATE_MISSING, Presets::STATE_DIFFERS], true)) !== []) {
+                $row['setsBehind'] = true;
+            }
         } catch (Throwable $e) {
             $row['error'] ??= $e->getMessage();
         }

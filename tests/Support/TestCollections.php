@@ -10,7 +10,7 @@ use Typesense\Client as TypesenseClient;
 final class TestCollections
 {
     /**
-     * Delete every alias, collection, curation set and synonym set whose name starts with the
+     * Delete every alias, collection, curation set, synonym set, stopwords set and preset whose name starts with the
      * prefix. A set is never deleted while linked (BR-12): the prefix's collections go first, and
      * any other collection still linking one of its sets is unlinked before the set is deleted.
      */
@@ -60,6 +60,12 @@ final class TestCollections
         foreach ((array)($admin->stopwords->getAll()['stopwords'] ?? []) as $set) {
             if ($ours($set['id'] ?? '')) {
                 $admin->stopwords->delete((string)$set['id']);
+            }
+        }
+
+        foreach ((array)($admin->presets->retrieve()['presets'] ?? []) as $preset) {
+            if ($ours($preset['name'] ?? '')) {
+                $admin->presets[(string)$preset['name']]->delete();
             }
         }
     }

@@ -299,6 +299,8 @@ class Settings extends Model
                 'counters' => array_map('strval', (array)($config['counters'] ?? [])),
                 'publicationWindow' => (bool)($search['publicationWindow'] ?? true),
                 'excludeFields' => array_map('strval', (array)($search['excludeFields'] ?? [])),
+                'presets' => is_array($config['presets'] ?? null) ? $config['presets'] : [],
+                'preset' => is_string($search['preset'] ?? null) && $search['preset'] !== '' ? $search['preset'] : null,
             ]);
         }
 
@@ -657,6 +659,19 @@ class Settings extends Model
                 $errors[] = Craft::t('typesense-sync', 'Collection "{handle}" sets an unknown search key "{key}".', ['handle' => $handle, 'key' => $key]);
             }
 
+            if (array_key_exists('presets', $config) && !is_array($config['presets'])) {
+                $errors[] = Craft::t('typesense-sync', 'Collection "{handle}" sets "presets" to something other than a map of presets.', ['handle' => $handle]);
+            }
+
+            $preset = is_array($config['search'] ?? null) && array_key_exists('preset', $config['search']) ? $config['search']['preset'] : null;
+
+            if ($preset !== null && (!is_string($preset) || $preset === '')) {
+                $errors[] = Craft::t('typesense-sync', 'Collection "{handle}" sets "search.preset" to something other than a preset handle.', ['handle' => $handle]);
+            } elseif (is_string($preset) && !array_key_exists($preset, is_array($config['presets'] ?? null) ? $config['presets'] : [])) {
+                // TN-4.
+                $errors[] = Craft::t('typesense-sync', 'Collection "{handle}" uses the preset "{preset}", which it does not declare under "presets".', ['handle' => $handle, 'preset' => $preset]);
+            }
+
             if (array_key_exists('typeField', $config)) {
                 $typeField = $config['typeField'];
 
@@ -672,6 +687,11 @@ class Settings extends Model
         }
 
         foreach ($collections as $handle => $collection) {
+            // BR-9: a bad preset is named before anything is pushed.
+            foreach ($collection->presetProblems() as $reasons) {
+                array_push($errors, ...$reasons);
+            }
+
             if (!$collection->hasName()) {
                 $errors[] = Craft::t('typesense-sync', 'Collection "{handle}" is named "{name}", which resolves to nothing.', [
                     'handle' => $handle,

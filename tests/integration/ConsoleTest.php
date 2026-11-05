@@ -446,6 +446,56 @@ class ConsoleTest extends Unit
         $this->assertStringContainsString('Rules, synonyms and stopwords in step.', $run['out']);
     }
 
+    public function testStatusApplyAndSetupReportAndPushPresetsAndNeverDeleteAnUnmanagedOne(): void
+    {
+        // TS-4 steps 1, 4 and 5 from the console (BR-8, BR-9).
+        $name = $this->prefix . 'content_default';
+        $declare = fn(array $preset) => $this->useSettings($this->settings(values: ['collections' => ['content' => [
+            'presets' => ['default' => $preset],
+            'search' => ['preset' => 'default'],
+        ]]]));
+        $declare(['per_page' => 5, 'query_by' => 'title']);
+
+        $this->assertStringContainsString("$name: not on the server; apply pushes it", $this->command('collections/status')['out']);
+        $run = $this->command('collections/apply');
+        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
+        $this->assertStringContainsString("Created $name.", $run['out']);
+        $this->assertSame(['per_page' => 5, 'query_by' => 'title'], $this->admin->presets[$name]->retrieve()['value']);
+        $this->assertStringContainsString("$name: in step", $this->command('collections/status')['out']);
+
+        // One made by hand under the collection's name is listed, never removed; another collection's never.
+        $byHand = $this->prefix . 'content_byhand';
+        $this->admin->presets->upsert($byHand, ['value' => ['per_page' => 1]]);
+        $this->admin->presets->upsert($this->prefix . 'other_x', ['value' => ['per_page' => 1]]);
+        $run = $this->command('collections/status');
+        $this->assertStringContainsString("presets not in config: $byHand\n", $run['out']);
+
+        // Step 4: changed in config; status says so, a dry run writes nothing, apply pushes it once.
+        $declare(['per_page' => 10, 'query_by' => 'title']);
+        $this->assertStringContainsString("$name: differs from config; apply pushes it", $this->command('collections/status')['out']);
+        $run = $this->command('collections/apply', ['dryRun' => true]);
+        $this->assertStringContainsString("Would replace $name: {\"value\":{\"per_page\":10,\"query_by\":\"title\"}}", $run['out']);
+        $this->assertSame(5, $this->admin->presets[$name]->retrieve()['value']['per_page']);
+        $this->assertStringContainsString("Replaced $name.", $this->command('collections/apply')['out']);
+        $this->assertSame(10, $this->admin->presets[$name]->retrieve()['value']['per_page']);
+        $this->assertStringContainsString("$name is up to date.", $this->command('collections/apply')['out']);
+        $this->assertSame(['per_page' => 1], $this->admin->presets[$byHand]->retrieve()['value'], 'apply never touches an unmanaged preset');
+
+        // Setup pushes them too.
+        $this->admin->presets[$name]->delete();
+        $run = $this->command('setup', ['skipSync' => true]);
+        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
+        $this->assertStringContainsString("Presets\n  content: Created $name.", $run['out']);
+
+        // Step 5: a preset setting filter_by is named, and apply refuses it and pushes nothing.
+        $declare(['per_page' => 1, 'filter_by' => 'type:=Secret']);
+        $this->assertStringContainsString('Preset "default" of collection "content" sets "filter_by"', implode("\n", $this->plugin->targets->getSettings()->getProblems()));
+        $run = $this->command('collections/apply');
+        $this->assertSame(ExitCode::CONFIG, $run['exit']);
+        $this->assertSame(10, $this->admin->presets[$name]->retrieve()['value']['per_page']);
+        $this->assertStringContainsString("$name: not pushed: the config has a problem", $this->command('collections/status')['out']);
+    }
+
     public function testApplyRefusesAConfigProblemAndAnUndeclaredCollection(): void
     {
         $this->assertSame(ExitCode::USAGE, $this->command('collections/apply', ['collection' => 'nowhere'])['exit']);

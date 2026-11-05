@@ -50,8 +50,33 @@ class SearchTest extends Unit
         $this->assertSame([
             'filter_by' => 'postDate:<=' . self::NOW . ' && expiryDate:>' . self::NOW,
             'stopwords' => 't_content_stopwords',
+            'preset' => '',
             'expires_at' => self::NOW + 3600,
         ], $this->search()->scopedKeyParams('content'));
+    }
+
+    public function testEveryKeyNamesThePresetItUsesAndNeitherCallerNorHandlerCanGoAroundIt(): void
+    {
+        // BR-10: the collection's preset by default; a declared one on request; '' for none.
+        $this->useSettings($this->settings([
+            'presets' => ['default' => ['per_page' => 5], 'wide' => ['per_page' => 20], 'bad' => ['filter_by' => 'id:*']],
+            'search' => ['preset' => 'default'],
+        ]));
+        Event::on(Search::class, Search::EVENT_DEFINE_SCOPED_KEY, function(DefineScopedKeyEvent $event) {
+            $event->params['preset'] = 'other_collection_default';
+        });
+
+        $this->assertSame('t_content_default', $this->search()->scopedKeyParams('content')['preset'] ?? null);
+        $this->assertSame('t_content_default', $this->search()->scopedKeyParams('content', ['preset' => null])['preset'] ?? null);
+        $this->assertSame('t_content_wide', $this->search()->scopedKeyParams('content', ['preset' => 'wide'])['preset'] ?? null);
+        $this->assertSame('', $this->search()->scopedKeyParams('content', ['preset' => ''])['preset'] ?? null);
+
+        // An undeclared preset, another collection's name, or one breaking BR-9: no key at all.
+        $this->assertNull($this->search()->scopedKeyParams('content', ['preset' => 'nowhere']));
+        $this->assertNull($this->search()->scopedKeyParams('content', ['preset' => 't_other_default']));
+        $this->assertNull($this->search()->scopedKeyParams('content', ['preset' => 'bad']));
+        $this->assertNull($this->search()->scopedKeyParams('content', ['preset' => ['wide']]));
+        $this->assertNull($this->search()->searchConfig('content', ['preset' => 'nowhere']));
     }
 
     public function testEveryKeyNamesTheCollectionsStopwordsSetAndNeitherCallerNorHandlerCanChangeIt(): void

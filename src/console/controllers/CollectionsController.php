@@ -8,6 +8,7 @@ use craft\helpers\Json;
 use Throwable;
 use webdna\typesensesync\console\Controller;
 use webdna\typesensesync\services\Collections;
+use webdna\typesensesync\services\Presets;
 use webdna\typesensesync\services\Rules;
 use yii\console\ExitCode;
 
@@ -225,7 +226,38 @@ class CollectionsController extends Controller
             $this->schemaStatus($handle, $diff);
         }
 
-        return $this->setsStatus($handle, $diff);
+        $setsOk = $this->setsStatus($handle, $diff);
+
+        return $this->presetsStatus($handle) && $setsOk;
+    }
+
+    /**
+     * Each declared preset against the server, and those under the collection's name it does not
+     * declare (BR-8).
+     */
+    private function presetsStatus(string $handle): bool
+    {
+        try {
+            $state = self::plugin()->presets->state($handle);
+        } catch (Throwable $e) {
+            $this->stderr('  ' . $e->getMessage() . "\n", Console::FG_RED);
+
+            return false;
+        }
+
+        foreach ($state['presets'] as $preset) {
+            $this->stdout('  ' . $preset['name'] . ': ' . Presets::describeState($preset['state']) . "\n", match ($preset['state']) {
+                Presets::STATE_IN_STEP => Console::FG_GREEN,
+                Presets::STATE_REFUSED => Console::FG_RED,
+                default => Console::FG_YELLOW,
+            });
+        }
+
+        if ($state['unmanaged'] !== []) {
+            $this->stdout('  ' . Craft::t('typesense-sync', 'presets not in config: {names}', ['names' => implode(', ', $state['unmanaged'])]) . "\n", Console::FG_GREY);
+        }
+
+        return true;
     }
 
     /**
@@ -314,8 +346,9 @@ class CollectionsController extends Controller
         if ($failed) {
             $this->stderr($result['message'] . "\n", Console::FG_RED);
 
-            // The rules do not depend on the schema, so they still go live.
+            // The rules and presets do not depend on the schema, so they still go live.
             $this->applySets($handle, $result['action']);
+            $this->applyPresets($handle, $result['action']);
 
             return false;
         }
@@ -333,7 +366,41 @@ class CollectionsController extends Controller
             ]) . "\n", Console::FG_YELLOW);
         }
 
-        return $this->applySets($handle, $result['action']);
+        $setsOk = $this->applySets($handle, $result['action']);
+
+        return $this->applyPresets($handle, $result['action']) && $setsOk;
+    }
+
+    /**
+     * Push each declared preset that is missing or differs (BR-8). A preset breaking BR-9 is never
+     * sent; checkConfig() has already refused the run for it, so that line is only ever a dry run's.
+     */
+    private function applyPresets(string $handle, string $action): bool
+    {
+        if (in_array($action, [Collections::ACTION_SKIP, Collections::ACTION_BLOCKED], true)) {
+            return true;
+        }
+
+        try {
+            $results = self::plugin()->presets->apply($handle, $this->dryRun);
+        } catch (Throwable $e) {
+            $this->stderr('  ' . $e->getMessage() . "\n", Console::FG_RED);
+
+            return false;
+        }
+
+        $ok = true;
+
+        foreach ($results as $result) {
+            if ($result['action'] === Presets::ACTION_REFUSED) {
+                $this->stderr('  ' . $result['message'] . "\n", Console::FG_RED);
+                $ok = false;
+            } else {
+                $this->stdout('  ' . $result['message'] . "\n", $result['action'] === Presets::ACTION_NONE ? Console::FG_GREY : Console::FG_GREEN);
+            }
+        }
+
+        return $ok;
     }
 
     /**

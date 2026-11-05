@@ -11,6 +11,7 @@ use webdna\typesensesync\formatters\BaseFormatter;
 use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\models\Stopword;
 use webdna\typesensesync\records\StopwordRecord;
+use webdna\typesensesync\services\Presets;
 use webdna\typesensesync\services\Rules;
 use webdna\typesensesync\tests\fixtures\formatters\DocumentFormatter;
 use webdna\typesensesync\tests\Support\TestCollections;
@@ -168,6 +169,63 @@ class SearchTest extends Unit
         $key = (string)$this->plugin->search->scopedKey('content');
         $this->assertSame(['garden'], $this->ids($key, ['q' => 'the garden', 'drop_tokens_threshold' => 0]));
         $this->assertSame(['garden', 'theatre'], $this->ids($key, ['q' => 'the', 'drop_tokens_threshold' => 0]));
+    }
+
+    public function testAPresetGovernsThePageSearchAndOnlyAnExplicitParameterOverridesIt(): void
+    {
+        // TS-4 steps 1-3 (BR-8, BR-10), and the 30.0 precedence probed for 2.1.
+        $this->useSettings($this->settings([
+            'presets' => [
+                'default' => ['per_page' => 2, 'query_by' => 'title', 'sort_by' => 'priority:desc'],
+                'wide' => ['per_page' => 3, 'query_by' => 'title'],
+            ],
+            'search' => ['preset' => 'default'],
+        ]));
+        $this->plugin->sync->import('content', array_map(
+            fn(int $i) => ['priority' => 10 + $i] + $this->document("p$i", "Published $i", $this->now - 3600, BaseFormatter::FAR_FUTURE),
+            range(1, 5),
+        ));
+
+        // Step 1: apply pushes both, and they read as in step.
+        $applied = $this->plugin->presets->apply('content');
+        $this->assertSame([Presets::ACTION_CREATE, Presets::ACTION_CREATE], array_column($applied, 'action'));
+        $this->assertSame(['per_page' => 2, 'query_by' => 'title', 'sort_by' => 'priority:desc'], $this->admin->presets[$this->prefix . 'content_default']->retrieve()['value']);
+        $this->assertSame([Presets::STATE_IN_STEP, Presets::STATE_IN_STEP], array_column($this->plugin->presets->state('content')['presets'], 'state'));
+
+        // Step 2: a page key and no other parameter. The preset supplies query_by too.
+        $key = (string)($this->plugin->search->searchConfig('content')['apiKey'] ?? '');
+        $result = $this->rawSearch($key, ['q' => 'Published']);
+        $this->assertSame(6, $result['found']);
+        $this->assertSame(['p5', 'p4'], array_map(fn(array $hit) => $hit['document']['id'], $result['hits']), 'the preset\'s per_page and sort');
+
+        // Step 3: a parameter the browser sends overrides the preset's value for it ...
+        $this->assertCount(6, $this->rawSearch($key, ['q' => '*', 'per_page' => 10])['hits']);
+        $this->assertSame(['live', 'p1'], array_map(fn(array $hit) => $hit['document']['id'], $this->rawSearch($key, ['q' => '*', 'sort_by' => 'priority:asc'])['hits']));
+
+        // ... but it cannot name another preset, declared or not, or none.
+        $this->assertCount(2, $this->rawSearch($key, ['q' => '*', 'preset' => $this->prefix . 'content_wide'])['hits']);
+        $this->assertCount(2, $this->rawSearch($key, ['q' => '*', 'preset' => ''])['hits']);
+
+        // A caller can choose another declared preset, or none; an undeclared one gives no key (TN-4's runtime half).
+        $wide = (string)$this->plugin->search->scopedKey('content', ['preset' => 'wide']);
+        $this->assertCount(3, $this->rawSearch($wide, ['q' => '*'])['hits']);
+        $none = (string)$this->plugin->search->scopedKey('content', ['preset' => '']);
+        $this->assertCount(6, $this->rawSearch($none, ['q' => '*', 'query_by' => 'title'])['hits']);
+        $this->assertCount(6, $this->rawSearch($none, ['q' => '*', 'query_by' => 'title', 'preset' => $this->prefix . 'content_wide'])['hits'], 'an empty embedded preset still shuts the request out');
+        $this->assertNull($this->plugin->search->searchConfig('content', ['preset' => 'nowhere']));
+    }
+
+    /**
+     * A search with exactly the parameters given: no query_by is added, so a preset's can apply.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    private function rawSearch(string $key, array $params): array
+    {
+        $client = $this->plugin->client->createClient($this->settings(), 0, $key);
+
+        return $client->collections[$this->prefix . 'content']->documents->search($params);
     }
 
     /**

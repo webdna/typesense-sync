@@ -7,13 +7,14 @@ use craft\helpers\Console;
 use Throwable;
 use webdna\typesensesync\console\Controller;
 use webdna\typesensesync\services\Collections;
+use webdna\typesensesync\services\Presets;
 use yii\console\ExitCode;
 
 /**
  * Sets up a Typesense server for this site from nothing.
  *
  * Checks the config and the connection, creates or alters every declared collection, pushes its
- * rules, synonyms and stopwords, applies any analytics rules, and indexes their content. Safe to run again: apply changes only what differs, and indexing upserts.
+ * rules, synonyms, stopwords and presets, applies any analytics rules, and indexes their content. Safe to run again: apply changes only what differs, and indexing upserts.
  *
  * @since 1.0.0
  */
@@ -99,6 +100,24 @@ class SetupController extends Controller
                 try {
                     $result = self::plugin()->rules->apply($handle);
                     $this->stdout("  $handle: " . $result['message'] . "\n", $result['pushed'] ? Console::FG_GREEN : Console::FG_GREY);
+                } catch (Throwable $e) {
+                    $this->stderr("  $handle: " . $e->getMessage() . "\n", Console::FG_RED);
+                    $ok = false;
+                }
+            }
+        }
+
+        // BR-8: the presets every scoped key names.
+        $withPresets = array_values(array_filter($searchable, fn(string $handle) => (self::settings()->getCollectionConfig($handle)->presets ?? []) !== []));
+
+        if ($withPresets !== []) {
+            $this->stdout("\n" . Craft::t('typesense-sync', 'Presets') . "\n", Console::BOLD);
+
+            foreach ($withPresets as $handle) {
+                try {
+                    foreach (self::plugin()->presets->apply($handle) as $result) {
+                        $this->stdout("  $handle: " . $result['message'] . "\n", $result['action'] === Presets::ACTION_NONE ? Console::FG_GREY : Console::FG_GREEN);
+                    }
                 } catch (Throwable $e) {
                     $this->stderr("  $handle: " . $e->getMessage() . "\n", Console::FG_RED);
                     $ok = false;

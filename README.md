@@ -214,9 +214,11 @@ control panel value.
 | `enableNestedFields` | `true` | Changing it later needs a recreate. |
 | `schema` | `[]` | Typesense field definitions added to whatever the formatters declare, e.g. a field another process writes. |
 | `counters` | `[]` | Field names whose values are read from the live collection and kept through every reindex. |
+| `presets` | `[]` | Named search settings, handle => Typesense search parameters, e.g. `['default' => ['query_by' => 'title,body', 'query_by_weights' => '3,1', 'per_page' => 12]]`. Each is pushed as `<live name>_<handle>` by `collections/apply` and setup. A preset may not set `collection`, `q`, `filter_by`, `exclude_fields`, `expires_at`, `stopwords`, `preset` or `searches`, and each value is a single value. |
 | `search` | | What every scoped key for this collection is limited to: |
 | `search.publicationWindow` | `true` | Only documents with `postDate <= now` and `expiryDate > now`. |
 | `search.excludeFields` | `[]` | Fields a search with this collection's keys never returns, whatever the browser asks. |
+| `search.preset` | none | The preset every key for this collection names. A parameter the page sends itself, such as `per_page`, still overrides the preset's value; the page cannot name another preset. |
 
 A collection's live name is always an **alias**. The physical collection behind it is
 `<name>_1`, `<name>_2` and so on, which is how a rebuild happens beside the live version.
@@ -353,10 +355,11 @@ undeclared, or a key cannot be made. A page built before setup renders its own "
 | `filter` | A Typesense filter, ANDed with the collection's own. |
 | `ttl` | Seconds the key lives. Default 3600. |
 | `excludeFields` | Fields to exclude on top of the collection's `search.excludeFields`. |
+| `preset` | Another preset the collection declares, instead of its `search.preset`; `''` for none. An undeclared one gives `null`. |
 | any other | Embedded as a Typesense search parameter, e.g. `limit_hits`. |
 
-A scoped key embeds `filter_by`, `exclude_fields` and `expires_at`, and the browser cannot override
-any of them. Each filter clause is parenthesised, so an `||` in one clause cannot widen another. The
+A scoped key embeds `filter_by`, `exclude_fields`, `stopwords`, `preset` and `expires_at`, and the
+browser cannot override any of them. Each filter clause is parenthesised, so an `||` in one clause cannot widen another. The
 key is signed with the search-only key, never the admin key.
 
 - **A key's embedded parameters are readable.** Anyone can base64-decode them, so never put a
@@ -663,7 +666,7 @@ Event::on(Search::class, Search::EVENT_DEFINE_SCOPED_KEY, function(DefineScopedK
 ### Services
 
 On `TypesenseSync::getInstance()`: `client`, `targets`, `sync`, `collections`, `search`,
-`analytics`, `rules` and `rulesTransfer`. The methods named in this README are public API. Other public methods may change in a
+`analytics`, `rules`, `presets` and `rulesTransfer`. The methods named in this README are public API. Other public methods may change in a
 minor release.
 
 ## Several environments, one cluster

@@ -599,11 +599,47 @@ in flight at once.
       retired. **Mutation-checked:** treating a missing key as `[]` fails step 3; comparing
       without the fold fails "café … still in step". B5 #1 green on 8.2 + 8.4: 295 unit + 179
       integration; #2 no output; #3 valid.
-- [ ] **2.1 Presets** - `src/models/CollectionConfig.php` (`presets`, `search.preset` in `KEYS` /
+- [x] **2.1 Presets** - `src/models/CollectionConfig.php` (`presets`, `search.preset` in `KEYS` /
       `SEARCH_KEYS`), `Settings::getProblems()`, new `src/services/Presets.php` (desired, live, diff,
       apply, unmanaged), `Search::scopedKeyParams()` (embed `preset`), apply/setup/status/utility.
       First probe a scoped key with an embedded preset and an explicit override in the request
       Rules: BR-8, BR-9, BR-10 · Verify: B5 #1, TS-4, TN-4
+      *As built (5 Nov 2026):* **probed 30.0 first** (profile Traps): a request's `per_page` /
+      `sort_by` / `query_by` overrides the embedded preset's value (BR-10 holds for a key); a
+      parameter embedded in the key beats the request; the key's `preset` beats a request's
+      `preset=`, named or empty; **a missing preset is silent** (200 with defaults), and **a key
+      with no `preset` lets the request pick one** - so every key embeds `preset`, `''` when the
+      collection has none (BR-3's pattern; B3's "around the plugin" guardrail). 30.0 stores any
+      value (`q`, `filter_by`, `searches`, `[]`), so BR-9 is the plugin's alone; values read back
+      as sent, keys sorted. **Config:** `CollectionConfig::$presets` (raw, checked by
+      `presetProblems()`: handle `[A-Za-z0-9_-]+`, a map not a list, no `PRESET_RESERVED` key,
+      scalars only) and `$preset` (`search.preset`); `getValidPresets()` is what is pushed or
+      embedded; `getPresetName()` = `<live name>_<handle>`. `Settings::getProblems()` adds those,
+      TN-4's undeclared `search.preset`, and a non-map `presets` / non-string `search.preset`.
+      **`Presets`** (`presets` component): `state()` (in-step / differs / missing / refused, with
+      `problems`; `unmanaged` = names under `<alias>_` not declared, leaving a longer declared
+      alias's names to it), `apply(handle, dryRun)` (PUT only what is missing or differs; a refused
+      one is never sent), `matches()` / `normalise()` (keys sorted, values as text), `describeState()`.
+      Nothing is ever deleted. **Search:** the caller's `preset` is a handle (`OWN_PARAMS`), null =
+      the collection's, `''` = none; an undeclared or refused one gives no key, with a warning; a
+      handler cannot reach it. **Wiring:** `collections/apply` pushes after the sets (dry run says
+      "Would replace … {payload}"; a refused one is a red line and a failed run), `collections/status`
+      prints a line per preset and "presets not in config: …", setup has a *Presets* section for
+      searchable collections declaring any, the utility shows a *Preset <handle>* row each
+      (`data-ts-preset` / `-state`) and *Presets not in config* (`data-ts-unmanaged-presets`),
+      with Apply offered and pushing them ("Presets pushed."). README: the two keys, the `preset`
+      param, and the embedded list (ReadmeTest needs them now; 5.1 writes the section).
+      `TestCollections::deleteAll()` deletes presets. 21 new strings. Tests: unit `PresetsTest` (4:
+      comparison, state + unmanaged ownership, apply sends only what differs and never a refused
+      one, no presets asks nothing), `SettingsTest` +3 (valid; BR-9 each reserved key, nested, list,
+      handle; TN-4), `SearchTest` +1 (default / declared / `''` / null, handler, undeclared,
+      another collection's, refused) and the exact-shape test gains `preset`; integration
+      `SearchTest` +1 (TS-4 steps 1-3 against real keys: preset's `query_by`, per_page and sort;
+      browser override; request `preset=` ignored; caller's preset; `''` shuts the request out),
+      `ConsoleTest` +1 (TS-4 steps 1, 4, 5; unmanaged listed and never touched; setup),
+      `UtilityTest` +1. **Mutation-checked (BR-10):** dropping the embed fails both search tests;
+      embedding only a named preset fails "an empty embedded preset still shuts the request out".
+      B5 #1 green on 8.2 + 8.4: 303 unit + 182 integration; #2 no output; #3 valid.
 - [ ] **3.1 Insights rules** - `CollectionConfig` (`insights`), `Settings` (`analytics.insightsLimit`),
       `src/services/Analytics.php` (generated rules beside the declared ones; reserved handles)
       Rules: BR-11 · Verify: B5 #1, TS-5 steps 1-2, TN-5, TN-6, TN-13, regression row 4

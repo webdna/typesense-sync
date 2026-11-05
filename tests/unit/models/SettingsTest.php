@@ -3,6 +3,7 @@
 namespace webdna\typesensesync\tests\unit\models;
 
 use Codeception\Test\Unit;
+use webdna\typesensesync\models\CollectionConfig;
 use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\models\SourceConfig;
 use webdna\typesensesync\tests\fixtures\formatters\BackReferencingFormatter;
@@ -364,6 +365,59 @@ class SettingsTest extends Unit
         $this->assertProblem('Collection "content" sets an unknown search key "exclude"', $settings);
         $this->assertProblem('Source 1 sets an unknown key "formater"', $settings);
         $this->assertProblem('section:news/event sets an unknown key "colection"', $settings);
+    }
+
+    public function testAValidPresetAndItsUseAreNotProblems(): void
+    {
+        $settings = $this->settings([], ['content' => [
+            'presets' => ['default' => ['per_page' => 5, 'query_by' => 'title', 'prefix' => true], 'wide-1' => []],
+            'search' => ['preset' => 'default'],
+        ]]);
+
+        $this->assertSame([], $settings->getProblems([]));
+        $collection = $settings->getCollectionConfig('content');
+        $this->assertNotNull($collection);
+        $this->assertSame('default', $collection->preset);
+        $this->assertSame(['default', 'wide-1'], array_keys($collection->getValidPresets()));
+    }
+
+    public function testAPresetSettingWhatThePluginOrRequestOwnsIsAProblem(): void
+    {
+        // BR-9, TS-4 step 5: each reserved parameter, a non-scalar value, a list, a bad handle.
+        $reserved = array_fill_keys(CollectionConfig::PRESET_RESERVED, 'x');
+        $settings = $this->settings([], ['content' => ['presets' => [
+            'bad' => $reserved,
+            'nested' => ['query_by' => ['title', 'body']],
+            'listed' => ['per_page', 5],
+            'not a handle' => ['per_page' => 5],
+            'fine' => ['per_page' => 5],
+        ]]]);
+
+        foreach (CollectionConfig::PRESET_RESERVED as $param) {
+            $this->assertProblem('Preset "bad" of collection "content" sets "' . $param . '", which the plugin or the search request sets.', $settings);
+        }
+
+        $this->assertProblem('Preset "nested" of collection "content" sets "query_by" to something other than a single value.', $settings);
+        $this->assertProblem('Preset "listed" of collection "content" must be a map of search parameters.', $settings);
+        $this->assertProblem('Collection "content" declares a preset "not a handle"', $settings);
+        $this->assertSame(['fine'], array_keys((array)$settings->getCollectionConfig('content')?->getValidPresets()), 'only a valid preset is pushed');
+    }
+
+    public function testAnUndeclaredOrMalformedPresetInUseIsAProblem(): void
+    {
+        // TN-4.
+        $this->assertProblem(
+            'Collection "content" uses the preset "default", which it does not declare under "presets".',
+            $this->settings([], ['content' => ['search' => ['preset' => 'default']]]),
+        );
+        $this->assertProblem(
+            'Collection "content" sets "search.preset" to something other than a preset handle.',
+            $this->settings([], ['content' => ['presets' => [], 'search' => ['preset' => ['default']]]]),
+        );
+        $this->assertProblem(
+            'Collection "content" sets "presets" to something other than a map of presets.',
+            $this->settings([], ['content' => ['presets' => 'default']]),
+        );
     }
 
     public function testMalformedSources(): void

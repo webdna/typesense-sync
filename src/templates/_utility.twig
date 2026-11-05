@@ -9,7 +9,8 @@
   on each button; data-ts-section="analytics" on the analytics pane, data-analytics-rule="<handle>"
   on each rule row, data-ts-analytics="missing|differs|ok" on its state; data-ts-set="<kind>" on each
   rule/synonym/stopwords set row with data-ts-set-state="in-step|not-live|out-of-step|unknown",
-  data-ts-also-linked on the foreign links, data-ts-section="orphans" and data-orphan="<handle>".
+  data-ts-preset="<handle>" with data-ts-preset-state="in-step|differs|missing|refused" on each preset
+  row, data-ts-unmanaged-presets on the presets not in config, data-ts-also-linked on the foreign links, data-ts-section="orphans" and data-orphan="<handle>".
 #}
 {% import '_includes/forms.twig' as forms %}
 
@@ -150,6 +151,30 @@
                 </td>
               </tr>
             {% endfor %}
+            {% for preset in row.presets %}
+              <tr data-ts-preset="{{ preset.handle }}" data-ts-preset-state="{{ preset.state }}">
+                <th scope="row">{{ 'Preset {handle}'|t('typesense-sync', {handle: preset.handle}) }}</th>
+                <td>
+                  <code class="light">{{ preset.name }}</code>
+                  {% if preset.state == 'in-step' %}
+                    <span class="success">{{ 'In step'|t('typesense-sync') }}</span>
+                  {% elseif preset.state == 'refused' %}
+                    <span class="error">{{ preset.problems|join(' ') }}</span>
+                  {% else %}
+                    <span class="warning">{{ preset.state == 'missing' ? 'Not on the server. Applying pushes it.'|t('typesense-sync') : 'Differs from config. Applying pushes it.'|t('typesense-sync') }}</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+            {% if row.unmanagedPresets %}
+              <tr data-ts-unmanaged-presets>
+                <th scope="row">{{ 'Presets not in config'|t('typesense-sync') }}</th>
+                <td>
+                  {% for name in row.unmanagedPresets %}<code>{{ name }}</code>{{ not loop.last ? ', ' }}{% endfor %}
+                  <p class="light">{{ 'Presets under this collection’s name that config does not declare. Nothing here changes or deletes them.'|t('typesense-sync') }}</p>
+                </td>
+              </tr>
+            {% endif %}
             {% if row.alsoLinked %}
               <tr data-ts-also-linked>
                 <th scope="row">{{ 'Also linked'|t('typesense-sync') }}</th>
