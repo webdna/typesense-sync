@@ -1,8 +1,8 @@
 ---
 spec: Stopwords, presets and search insights
 slug: search-insights
-status: draft
-version: 0.5
+status: approved
+version: 1.0
 date: 2026-11-05
 author: Claude, with Sam Birch
 client: webdna (Plugin Store product); first site St Monica Trust
@@ -13,7 +13,7 @@ related: [2026-09-30-typesense-sync.md, 2026-10-29-typesense-rules.md, _scope/se
 
 # Stopwords, presets and search insights
 
-> **Status:** draft - **Version:** 0.5 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
+> **Status:** approved - **Version:** 1.0 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
 > Editors can see what people search for and what finds nothing, fix a failed search in two clicks,
 > and tell search which words to ignore; developers can set how search behaves in one place.
 
@@ -621,6 +621,7 @@ docker compose run --rm php composer validate --strict --no-plugins
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-11-05 | 1.0 | Approved by Sam | Sam Birch |
 | 2026-11-05 | 0.5 | Appendix A row 2 closed: *Manage Typesense rules* also shows Insights (Sam, 5 Nov) - BR-20, TS-7 step 3 | Sam Birch |
 | 2026-11-05 | 0.4 | Sam: setup stays the `collections/apply` command, no `up` hook. BR-24 rewritten (README deploy step); BR-25 self-repair kept; TS-10 rewritten, TN-20 and the `up` regression row removed, task 3.3, B2, B3 | Claude, with Sam Birch |
 | 2026-11-05 | 0.3 | Automatic setup on deploy (Sam): BR-24 safe apply after `craft up`, on by default; BR-25 daily update recreates missing insights rules; §2, journey 4, TS-10, TN-19 to TN-21, task 3.3, B2, B3, regression row | Claude, with Sam Birch |
