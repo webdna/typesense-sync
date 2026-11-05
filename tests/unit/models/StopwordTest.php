@@ -41,6 +41,18 @@ class StopwordTest extends Unit
         }
     }
 
+    public function testAWordFoldsAsTypesenseReadsItBack(): void
+    {
+        // Insights BR-4, BR-5: each pair as 30.0 returned it from GET /stopwords (probed 5 Nov 2026).
+        $read = ['café' => 'cafe', 'naïve' => 'naive', 'straße' => 'strasse', 'søren' => 'soren', 'æble' => 'aeble', 'ÉCOLE' => 'ecole', 'ﬁne' => 'fine', '²' => '2', '٣' => '٣', 'The' => 'the'];
+
+        foreach ($read as $word => $typesense) {
+            $this->assertSame($typesense, Stopword::fold($word), $word);
+        }
+
+        $this->assertSame('café', Stopword::normalise('Café'), 'what is stored is never folded');
+    }
+
     public function testAWordIsOneTo64Characters(): void
     {
         $this->assertTrue($this->stopword(['word' => str_repeat('a', 64)])->validate());

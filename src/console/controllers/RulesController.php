@@ -14,8 +14,8 @@ use webdna\typesensesync\services\Rules;
 use yii\console\ExitCode;
 
 /**
- * Moves a collection's rules and synonyms between environments, adopts a set made by hand in
- * Typesense, and prunes rows kept for a collection no longer declared.
+ * Moves a collection's rules, synonyms and stopwords between environments, adopts a set made by
+ * hand in Typesense, and prunes rows kept for a collection no longer declared.
  *
  * @since 1.1.0
  */
@@ -36,19 +36,25 @@ class RulesController extends Controller
      */
     public ?string $synonymSet = null;
 
+    /**
+     * @var string|null The stopwords set adopt copies from.
+     * @since 1.2.0
+     */
+    public ?string $stopwordSet = null;
+
     public function options($actionID): array
     {
         return array_merge(parent::options($actionID), match ($actionID) {
             'export' => ['file'],
             'import', 'prune' => ['confirm'],
-            'adopt' => ['curationSet', 'synonymSet'],
+            'adopt' => ['curationSet', 'synonymSet', 'stopwordSet'],
             default => [],
         });
     }
 
     /**
-     * Write one collection's rules and synonyms as JSON, with each entry named so another
-     * environment can find it.
+     * Write one collection's rules, synonyms and stopwords as JSON, with each entry named so
+     * another environment can find it.
      *
      * @param string $handle The collection handle.
      */
@@ -81,9 +87,10 @@ class RulesController extends Controller
             return ExitCode::UNSPECIFIED_ERROR;
         }
 
-        $this->stdout(Craft::t('typesense-sync', 'Exported {rules, plural, =1{1 rule} other{# rules}} and {synonyms, plural, =1{1 synonym group} other{# synonym groups}} from {collection} to {file}.', [
+        $this->stdout(Craft::t('typesense-sync', 'Exported {rules, plural, =1{1 rule} other{# rules}}, {synonyms, plural, =1{1 synonym group} other{# synonym groups}} and {stopwords, plural, =1{1 stopword} other{# stopwords}} from {collection} to {file}.', [
             'rules' => count($export['data']['rules']),
             'synonyms' => count($export['data']['synonyms']),
+            'stopwords' => count($export['data']['stopwords']),
             'collection' => $handle,
             'file' => $this->file,
         ]) . "\n", Console::FG_GREEN);
@@ -92,7 +99,8 @@ class RulesController extends Controller
     }
 
     /**
-     * Replace a collection's rules and synonyms with an export's, then make them live.
+     * Replace a collection's rules and synonyms with an export's, and its stopwords when the file
+     * has them, then make them live. A file exported before 1.2 leaves the stopwords as they are.
      *
      * The file names its collection; that handle must be typed to confirm, or given with
      * --confirm. Entries that cannot be found here are left out and listed.
@@ -125,7 +133,11 @@ class RulesController extends Controller
 
         $handle = $data['collection'];
 
-        if (!$this->checkDeclared($handle) || !$this->confirmByHandle($handle, Craft::t('typesense-sync', 'This replaces every rule and synonym group on {collection}.', ['collection' => $handle]))) {
+        $warning = array_key_exists('stopwords', $data)
+            ? Craft::t('typesense-sync', 'This replaces every rule, synonym group and stopword on {collection}.', ['collection' => $handle])
+            : Craft::t('typesense-sync', 'This replaces every rule and synonym group on {collection}.', ['collection' => $handle]);
+
+        if (!$this->checkDeclared($handle) || !$this->confirmByHandle($handle, $warning)) {
             return ExitCode::USAGE;
         }
 
@@ -142,6 +154,10 @@ class RulesController extends Controller
             'synonyms' => $result['synonyms'],
             'collection' => $handle,
         ]) . "\n", Console::FG_GREEN);
+        // BR-5: a file from before 1.2 has no stopwords key.
+        $this->stdout(($result['stopwords'] !== null
+            ? Craft::t('typesense-sync', 'Imported {count, plural, =1{1 stopword} other{# stopwords}}.', ['count' => $result['stopwords']])
+            : Craft::t('typesense-sync', 'The file has no stopwords; those on {collection} are unchanged.', ['collection' => $handle])) . "\n", Console::FG_GREEN);
         $this->printLeftOut($result['leftOut']);
 
         // BR-4: the rows are saved whatever happens to the push.
@@ -153,15 +169,16 @@ class RulesController extends Controller
             return ExitCode::UNSPECIFIED_ERROR;
         }
 
-        $this->stdout(Craft::t('typesense-sync', 'Rules and synonyms are live.') . "\n", Console::FG_GREEN);
+        $this->stdout(Craft::t('typesense-sync', 'Rules, synonyms and stopwords are live.') . "\n", Console::FG_GREEN);
 
         return ExitCode::OK;
     }
 
     /**
-     * Copy a curation or synonym set made by hand in Typesense into a collection's rules or
-     * synonyms, make them live, and stop the collection using the original. The original set is
-     * kept. Items using options the CP cannot show are skipped and listed.
+     * Copy a curation, synonym or stopwords set made by hand in Typesense into a collection's
+     * rules, synonyms or stopwords, make them live, and stop the collection using the original.
+     * The original set is kept. Items using options the CP cannot show, and words that are not
+     * one word, are skipped and listed.
      *
      * @param string $handle The collection handle.
      */
@@ -176,8 +193,14 @@ class RulesController extends Controller
             return ExitCode::USAGE;
         }
 
-        if (($this->curationSet === null) === ($this->synonymSet === null)) {
-            $this->stderr(Craft::t('typesense-sync', 'Name one set to adopt: --curation-set or --synonym-set.') . "\n", Console::FG_RED);
+        $named = array_filter([
+            Rules::KIND_RULES => $this->curationSet,
+            Rules::KIND_SYNONYMS => $this->synonymSet,
+            Rules::KIND_STOPWORDS => $this->stopwordSet,
+        ], fn(?string $set) => $set !== null);
+
+        if (count($named) !== 1) {
+            $this->stderr(Craft::t('typesense-sync', 'Name one set to adopt: --curation-set, --synonym-set or --stopword-set.') . "\n", Console::FG_RED);
 
             return ExitCode::USAGE;
         }
@@ -186,9 +209,8 @@ class RulesController extends Controller
             return ExitCode::UNSPECIFIED_ERROR;
         }
 
-        [$kind, $name] = $this->curationSet !== null
-            ? [Rules::KIND_RULES, $this->curationSet]
-            : [Rules::KIND_SYNONYMS, (string)$this->synonymSet];
+        $kind = (string)array_key_first($named);
+        $name = (string)$named[$kind];
 
         try {
             $result = self::plugin()->rulesTransfer->adopt($handle, $kind, $name);
@@ -202,9 +224,11 @@ class RulesController extends Controller
             return ExitCode::UNSPECIFIED_ERROR;
         }
 
-        $this->stdout(($kind === Rules::KIND_RULES
-            ? Craft::t('typesense-sync', 'Adopted {count, plural, =1{1 rule} other{# rules}} from {name} into {collection}.', ['count' => $result['rules'], 'name' => $name, 'collection' => $handle])
-            : Craft::t('typesense-sync', 'Adopted {count, plural, =1{1 synonym group} other{# synonym groups}} from {name} into {collection}.', ['count' => $result['synonyms'], 'name' => $name, 'collection' => $handle])) . "\n", Console::FG_GREEN);
+        $this->stdout(match ($kind) {
+            Rules::KIND_RULES => Craft::t('typesense-sync', 'Adopted {count, plural, =1{1 rule} other{# rules}} from {name} into {collection}.', ['count' => $result['rules'], 'name' => $name, 'collection' => $handle]),
+            Rules::KIND_SYNONYMS => Craft::t('typesense-sync', 'Adopted {count, plural, =1{1 synonym group} other{# synonym groups}} from {name} into {collection}.', ['count' => $result['synonyms'], 'name' => $name, 'collection' => $handle]),
+            default => Craft::t('typesense-sync', 'Adopted {count, plural, =1{1 stopword} other{# stopwords}} from {name} into {collection}.', ['count' => $result['stopwords'], 'name' => $name, 'collection' => $handle]),
+        } . "\n", Console::FG_GREEN);
 
         if ($result['skipped'] !== []) {
             $this->stderr(Craft::t('typesense-sync', 'Not adopted:') . "\n", Console::FG_YELLOW);
@@ -220,21 +244,26 @@ class RulesController extends Controller
 
         if ($result['problem'] !== null) {
             $this->stderr(Craft::t('typesense-sync', 'Saved, not live yet: {reason}', ['reason' => $result['problem']]) . "\n", Console::FG_RED);
-            $this->stderr(Craft::t('typesense-sync', '{name} is still linked to {collection}. Run this command again once Typesense answers; what was adopted is not adopted twice.', ['name' => $name, 'collection' => $handle]) . "\n", Console::FG_RED);
+            $this->stderr(($kind === Rules::KIND_STOPWORDS
+                ? Craft::t('typesense-sync', 'A retry is queued. Running this command again adopts nothing twice.')
+                : Craft::t('typesense-sync', '{name} is still linked to {collection}. Run this command again once Typesense answers; what was adopted is not adopted twice.', ['name' => $name, 'collection' => $handle])) . "\n", Console::FG_RED);
 
             return ExitCode::UNSPECIFIED_ERROR;
         }
 
-        $this->stdout(($result['unlinked']
+        // A stopwords set is never linked: a key names it (BR-3), and only the collection's own.
+        $this->stdout(($kind === Rules::KIND_STOPWORDS
+            ? Craft::t('typesense-sync', 'Live. The set {name} is kept in Typesense.', ['name' => $name])
+            : ($result['unlinked']
             ? Craft::t('typesense-sync', 'Live. {collection} no longer uses {name}; the set itself is kept in Typesense.', ['name' => $name, 'collection' => $handle])
-            : Craft::t('typesense-sync', 'Live. {collection} did not use {name}; the set itself is kept in Typesense.', ['name' => $name, 'collection' => $handle])) . "\n", Console::FG_GREEN);
+            : Craft::t('typesense-sync', 'Live. {collection} did not use {name}; the set itself is kept in Typesense.', ['name' => $name, 'collection' => $handle]))) . "\n", Console::FG_GREEN);
 
         return ExitCode::OK;
     }
 
     /**
-     * Delete the rules and synonyms kept for a collection no longer declared in
-     * config/typesense-sync.php. The collection's handle must be typed to confirm, or given with
+     * Delete the rules, synonyms, stopwords and search counts kept for a collection no longer
+     * declared in config/typesense-sync.php. The collection's handle must be typed to confirm, or given with
      * --confirm. Typesense is not touched.
      *
      * @param string $handle The collection handle the rows were kept under.
@@ -256,18 +285,22 @@ class RulesController extends Controller
             return ExitCode::USAGE;
         }
 
-        if (!$this->confirmByHandle($handle, Craft::t('typesense-sync', 'This deletes {rules, plural, =1{1 rule} other{# rules}} and {synonyms, plural, =1{1 synonym group} other{# synonym groups}} kept for {collection}.', [
+        if (!$this->confirmByHandle($handle, Craft::t('typesense-sync', 'This deletes {rules, plural, =1{1 rule} other{# rules}}, {synonyms, plural, =1{1 synonym group} other{# synonym groups}}, {stopwords, plural, =1{1 stopword} other{# stopwords}} and {searchCounts, plural, =1{1 search count} other{# search counts}} kept for {collection}.', [
             'rules' => $orphans[$handle][Rules::KIND_RULES],
             'synonyms' => $orphans[$handle][Rules::KIND_SYNONYMS],
+            'stopwords' => $orphans[$handle][Rules::KIND_STOPWORDS],
+            'searchCounts' => $orphans[$handle]['searchCounts'],
             'collection' => $handle,
         ]))) {
             return ExitCode::USAGE;
         }
 
         $deleted = $rules->prune($handle);
-        $this->stdout(Craft::t('typesense-sync', 'Deleted {rules, plural, =1{1 rule} other{# rules}} and {synonyms, plural, =1{1 synonym group} other{# synonym groups}} kept for {collection}.', [
+        $this->stdout(Craft::t('typesense-sync', 'Deleted {rules, plural, =1{1 rule} other{# rules}}, {synonyms, plural, =1{1 synonym group} other{# synonym groups}}, {stopwords, plural, =1{1 stopword} other{# stopwords}} and {searchCounts, plural, =1{1 search count} other{# search counts}} kept for {collection}.', [
             'rules' => $deleted[Rules::KIND_RULES],
             'synonyms' => $deleted[Rules::KIND_SYNONYMS],
+            'stopwords' => $deleted[Rules::KIND_STOPWORDS],
+            'searchCounts' => $deleted['searchCounts'],
             'collection' => $handle,
         ]) . "\n", Console::FG_GREEN);
 

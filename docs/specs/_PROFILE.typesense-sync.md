@@ -167,7 +167,13 @@ docker compose run --rm php composer validate --strict --no-plugins
   step (BR-24) must say so.
 - **A stopwords set reads back changed** (30.0): `GET /stopwords/<name>` wraps it as
   `{"stopwords": {"id", "stopwords": [...]}}`, the words lower case, each once, in no stable order,
-  and a phrase split into its words. Compare only through `Rules::countDifferingWords()`. A scoped
+  and a phrase split into its words. **It is folded too** (probed 5 Nov 2026): punctuation
+  stripped (`don't` → `dont`, `care-home` → `carehome`, `x.y` → `xy`), compatibility forms and
+  Latin letters made ASCII (`café` → `cafe`, `straße` → `strasse`, `æble` → `aeble`, `ø` → `o`,
+  `²` → `2`, `ﬁ` → `fi`), other scripts kept (`٣`). `Stopword::fold()` (NFKC + ICU `Latin-ASCII`)
+  reproduces every probed pair; it is for comparing only, never storing. So nothing read from a
+  30.0 set can fail BR-2, and adopt's refusal is only reachable with a stubbed read. Compare only
+  through `Rules::countDifferingWords()`. A scoped
   key's embedded `stopwords` beats the request's, empty or naming another set.
 - **`typesense-php` 6's stopwords API is not like the set classes**: `$client->stopwords->get($name)`,
   `getAll()`, `put(['name' => $name, 'stopwords' => [...]])`, `delete($name)` — no

@@ -44,6 +44,15 @@ class RulesTransferTest extends Unit
         $this->assertArrayNotHasKey('matchSynonyms', (new RulesTransfer())->read(Json::encode(self::GOOD))['rules'][0]);
     }
 
+    public function testStopwordsAreReadAndMayBeMissing(): void
+    {
+        // Insights BR-5: added in 1.2 within version 1; a 1.1 file has no key, and that is kept.
+        $with = self::GOOD + ['stopwords' => ['and', 'the']];
+
+        $this->assertSame($with, (new RulesTransfer())->read(Json::encode($with)));
+        $this->assertArrayNotHasKey('stopwords', (new RulesTransfer())->read(Json::encode(self::GOOD)));
+    }
+
     /**
      * @dataProvider badFiles
      */
@@ -75,6 +84,10 @@ class RulesTransferTest extends Unit
             'enabled a string' => [Json::encode(['synonyms' => [['root' => null, 'words' => ['a', 'b'], 'enabled' => 'yes']]] + self::GOOD), 'Synonym group 1'],
             'a word not a string' => [Json::encode(['synonyms' => [['root' => null, 'words' => ['a', 2], 'enabled' => true]]] + self::GOOD), 'Synonym group 1'],
             'matchSynonyms a string' => [Json::encode(['rules' => [['matchSynonyms' => 'yes'] + $rule]] + self::GOOD), 'Rule 1 in the file is malformed'],
+            'stopwords a string' => [Json::encode(self::GOOD + ['stopwords' => 'the and']), 'stopwords must be a list of words'],
+            'stopwords an object' => [Json::encode(self::GOOD + ['stopwords' => ['a' => 'the']]), 'stopwords must be a list of words'],
+            'a stopword not a string' => [Json::encode(self::GOOD + ['stopwords' => ['the', 1]]), 'stopwords must be a list of words'],
+            'stopwords null' => [Json::encode(self::GOOD + ['stopwords' => null]), 'stopwords must be a list of words'],
         ];
     }
 

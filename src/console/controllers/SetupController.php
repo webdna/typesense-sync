@@ -13,7 +13,7 @@ use yii\console\ExitCode;
  * Sets up a Typesense server for this site from nothing.
  *
  * Checks the config and the connection, creates or alters every declared collection, pushes its
- * rules and synonyms, applies any analytics rules, and indexes their content. Safe to run again: apply changes only what differs, and indexing upserts.
+ * rules, synonyms and stopwords, applies any analytics rules, and indexes their content. Safe to run again: apply changes only what differs, and indexing upserts.
  *
  * @since 1.0.0
  */
@@ -32,7 +32,7 @@ class SetupController extends Controller
     }
 
     /**
-     * Check the config and connection, apply every collection with its rules and synonyms, and any
+     * Check the config and connection, apply every collection with its rules, synonyms and stopwords, and any
      * analytics rules, then index their content.
      *
      * Refuses, changing nothing, on a config problem, an unreachable server or one older than
@@ -93,7 +93,7 @@ class SetupController extends Controller
 
         // Every searchable collection gets its sets, empty ones too (BR-1, BR-15).
         if ($searchable !== []) {
-            $this->stdout("\n" . Craft::t('typesense-sync', 'Rules and synonyms') . "\n", Console::BOLD);
+            $this->stdout("\n" . Craft::t('typesense-sync', 'Rules, synonyms and stopwords') . "\n", Console::BOLD);
 
             foreach ($searchable as $handle) {
                 try {

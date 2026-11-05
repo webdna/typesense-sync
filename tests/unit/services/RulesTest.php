@@ -89,6 +89,18 @@ class RulesTest extends Unit
         $this->assertSame(1, Rules::countDifferingWords([Rules::EMPTY_STOPWORD], ['the']));
         // One missing and one extra are two differences.
         $this->assertSame(2, Rules::countDifferingWords(['near', 'the'], ['the', 'please']));
+        // 30.0 folds what it keeps: Craft's "café" is Typesense's "cafe", in step.
+        $this->assertSame(0, Rules::countDifferingWords(['café', 'straße'], ['cafe', 'strasse']));
+        $this->assertSame(2, Rules::countDifferingWords(['café'], ['cafes']));
+    }
+
+    public function testAStopwordsSetStateCountsWords(): void
+    {
+        $row = ['state' => Rules::STATE_OUT_OF_STEP, 'exists' => true, 'linked' => true, 'differs' => 2, 'message' => null];
+
+        $this->assertSame('2 words differ', Rules::describeState($row, Rules::KIND_STOPWORDS));
+        $this->assertSame('2 items differ', Rules::describeState($row, Rules::KIND_SYNONYMS));
+        $this->assertSame('2 items differ', Rules::describeState($row));
     }
 
     public function testStopwordsHaveNoOrder(): void

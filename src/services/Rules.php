@@ -542,10 +542,10 @@ class Rules extends Component
         $behind = array_filter($states, static fn(array $row) => $row['state'] !== self::STATE_IN_STEP);
 
         if ($behind === []) {
-            return ['pushed' => false, 'sets' => $states, 'message' => Craft::t('typesense-sync', 'Rules and synonyms in step.')];
+            return ['pushed' => false, 'sets' => $states, 'message' => Craft::t('typesense-sync', 'Rules, synonyms and stopwords in step.')];
         }
 
-        $sets = implode(', ', array_map(static fn(array $row) => $row['name'] . ' (' . self::describeState($row) . ')', $behind));
+        $sets = implode(', ', array_map(static fn(array $row, string $kind) => $row['name'] . ' (' . self::describeState($row, $kind) . ')', $behind, array_keys($behind)));
 
         if (!$dryRun) {
             $this->push($collection);
@@ -561,17 +561,20 @@ class Rules extends Component
     }
 
     /**
-     * Why a set is not in step, in a few words: missing, not linked, or how many items differ.
+     * Why a set is not in step, in a few words: missing, not linked, or how many items (for
+     * stopwords, words) differ.
      *
      * @param array{state: string, exists: bool, linked: bool, differs: int, message: ?string} $row One kind from state().
+     * @param string|null $kind The row's kind, the key state() gives it.
      */
-    public static function describeState(array $row): string
+    public static function describeState(array $row, ?string $kind = null): string
     {
         return match (true) {
             $row['state'] === self::STATE_UNKNOWN => (string)$row['message'],
             $row['state'] === self::STATE_IN_STEP => Craft::t('typesense-sync', 'in step'),
             !$row['exists'] => Craft::t('typesense-sync', 'missing'),
             !$row['linked'] => Craft::t('typesense-sync', 'not linked'),
+            $kind === self::KIND_STOPWORDS => Craft::t('typesense-sync', '{count, plural, =1{1 word differs} other{# words differ}}', ['count' => $row['differs']]),
             default => Craft::t('typesense-sync', '{count, plural, =1{1 item differs} other{# items differ}}', ['count' => $row['differs']]),
         };
     }
@@ -845,7 +848,7 @@ class Rules extends Component
 
     /**
      * How many words are in one stopwords list and not the other, ignoring case, order, repeats
-     * and {@see EMPTY_STOPWORD}.
+     * and {@see EMPTY_STOPWORD}, each word compared as Typesense folds it ({@see Stopword::fold()}).
      *
      * @param array<int, mixed> $wanted
      * @param array<int, mixed> $live
@@ -854,7 +857,7 @@ class Rules extends Component
     public static function countDifferingWords(array $wanted, array $live): int
     {
         $words = static fn(array $list): array => array_values(array_diff(
-            array_unique(array_map([Stopword::class, 'normalise'], array_filter($list, 'is_string'))),
+            array_unique(array_map([Stopword::class, 'fold'], array_filter($list, 'is_string'))),
             [self::EMPTY_STOPWORD],
         ));
         $wanted = $words($wanted);

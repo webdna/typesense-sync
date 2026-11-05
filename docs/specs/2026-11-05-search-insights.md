@@ -2,7 +2,7 @@
 spec: Stopwords, presets and search insights
 slug: search-insights
 status: approved
-version: 1.0
+version: 1.0.2
 date: 2026-11-05
 author: Claude, with Sam Birch
 client: webdna (Plugin Store product); first site St Monica Trust
@@ -368,7 +368,7 @@ browser pass (task 5.1).
 | 1 | Export a collection with stopwords | `stopwords` key, alphabetical |
 | 2 | Import into a clean collection | Same words; set pushed |
 | 3 | Import a 1.1 file (no key) into a collection with stopwords | Stopwords unchanged |
-| 4 | Adopt a hand-made set with "a b" and "the" | "the" added; "a b" listed as refused; source set intact |
+| 4 | Adopt a hand-made set with "a b", "the" and "don't" | On 30.0, which reads it back as *a*, *b*, *the*, *dont*: the words not already there added, "the" listed as already a stopword; on a server returning "a b" as written, it is listed as refused. Source set intact |
 | 5 | Undeclare the collection; `rules/prune <h> --confirm=<h>` | Its stopwords and counts deleted with its rules (BR-6) |
 *Success criterion: stopwords move between environments like rules, and old files keep working.*
 
@@ -558,10 +558,47 @@ in flight at once.
       Traps, Tooling: a committed cross-connection race cannot run under the suite's
       transaction); the one-row half is the unique key, `StopwordTest` (1.1).
       B5 #1 green on 8.2 + 8.4: 288 unit + 175 integration; #2 no output; #3 valid.
-- [ ] **1.5 Stopwords transfer and console** - `src/services/RulesTransfer.php` (export, read, import,
+- [x] **1.5 Stopwords transfer and console** - `src/services/RulesTransfer.php` (export, read, import,
       adopt), `src/console/controllers/RulesController.php` (`--stopword-set`, prune counts),
       `CollectionsController` / `SetupController` state lines, utility rows
       Rules: BR-4, BR-5, BR-6 · Verify: B5 #1, TS-9, regression row 3
+      *As built (5 Nov 2026):* **probed 30.0 first** (profile Traps): a stopwords set reads back
+      split, stripped of punctuation and folded - "a b" → *a*, *b*; "don't" → *dont*; "care-home" →
+      *carehome*; café → *cafe*, straße → *strasse*, æble → *aeble*, ² → *2*; other scripts kept.
+      Two consequences. **(1) A BR-4 defect from 1.2, fixed here:** a stored "café" read as out of
+      step forever. `Stopword::fold()` (normalise, NFKC, ICU `Latin-ASCII`; matches every probed
+      pair) is now how `Rules::countDifferingWords()` compares, and adopt's "already here" check
+      too; the stored form is still `normalise()`, never folded. **(2) TS-9 step 4 cannot happen
+      on 30.0** - a phrase never comes back as a phrase - so it is reworded (1.0.2): against the
+      real server, adopt takes *a*, *b*, *dont* and lists *the* / *cafe* as already there; the
+      BR-2 refusal ("“a b” was not adopted: One word per entry.") is tested with a `Rules`
+      subclass whose `liveSet()` returns the words as written, the push real. **Export** adds
+      `stopwords` (the rows' order, alphabetical, the placeholder never in it), still
+      `version: 1`. **Read** accepts a file without the key; with it, it must be a list of
+      strings ("The file’s stopwords must be a list of words."). **Import** replaces stopwords
+      only when the key is there (`stopwords` in the result is null otherwise, and the console
+      says "The file has no stopwords; those on <c> are unchanged."); `[]` is a key, so it empties
+      them. Words are normalised and deduped, the placeholder dropped, and a refused word refuses
+      the whole import (all or nothing, like rules). The confirm question names stopwords only
+      when the file replaces them. **Adopt** `--stopword-set=<name>`: exactly one of the three
+      options; its own set refused; words alphabetical, each refused or already-present one
+      listed (per word, not all or nothing - BR-5 says list); nothing unlinked (a stopwords set
+      has no link), so the closing line is "Live. The set <name> is kept in Typesense." and a
+      failed push says a retry is queued. **Prune** names all four counts (confirm and result).
+      **Wording:** `Rules::describeState($row, ?$kind)` says "n words differ" for stopwords;
+      apply's in-step message and setup's heading say "Rules, synonyms and stopwords"; the
+      utility labels the row "Stopwords" and its orphans line lists stopwords and search counts.
+      `Utility::variables()` builds `sets` in a loop to keep the kind keys. The test helper's
+      stubbed `prompt()` now writes the question to `out`, so confirm wording is asserted.
+      Tests: integration `RulesConsoleTest` +4 (TS-9 steps 1-3 with the placeholder, café in
+      step and `[]`; a refused word changes nothing and repeats collapse; step 4 on 30.0 and
+      again adopting nothing; step 4's refusal via the subclass), prune with stopwords + counts
+      (step 5), three adopt refusals; `UtilityTest` stopwords row label + four-count orphans line;
+      `ConsoleTest` new wording. Unit: `StopwordTest` +1 (every probed fold), `RulesTest` +1
+      (words differ) + fold cases, `RulesTransferTest` +1 and four bad files. 21 new strings, 9
+      retired. **Mutation-checked:** treating a missing key as `[]` fails step 3; comparing
+      without the fold fails "café … still in step". B5 #1 green on 8.2 + 8.4: 295 unit + 179
+      integration; #2 no output; #3 valid.
 - [ ] **2.1 Presets** - `src/models/CollectionConfig.php` (`presets`, `search.preset` in `KEYS` /
       `SEARCH_KEYS`), `Settings::getProblems()`, new `src/services/Presets.php` (desired, live, diff,
       apply, unmanaged), `Search::scopedKeyParams()` (embed `preset`), apply/setup/status/utility.
@@ -718,6 +755,7 @@ docker compose run --rm php composer validate --strict --no-plugins
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-11-05 | 1.0.2 | Task 1.5 probe: 30.0 reads a stopwords set back split, stripped of punctuation and folded to ASCII, so TS-9 step 4's phrase arrives as two words; step 4 reworded, stopwords compared as Typesense folds them (BR-4) | Claude |
 | 2026-11-05 | 1.0.1 | Task 1.2 probes: BR-1 an empty stopwords set is pushed as one placeholder word (30.0 refuses an empty list, and a missing set fails every search); B3 guardrail added | Claude |
 | 2026-11-05 | 1.0 | Approved by Sam | Sam Birch |
 | 2026-11-05 | 0.5 | Appendix A row 2 closed: *Manage Typesense rules* also shows Insights (Sam, 5 Nov) - BR-20, TS-7 step 3 | Sam Birch |

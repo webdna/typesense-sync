@@ -54,7 +54,7 @@ class Utility extends BaseUtility
      * `state` is one of `unconfigured` (no host or admin key), `unreachable` (the server did not
      * answer, or is older than 30.0), `empty` (connected, nothing declared) or `ready`. Once
      * `ready`, `analytics` holds each declared rule's state, or null while analytics is off, and
-     * each collection its rule and synonym sets' states (`sets`, BR-14) and the sets linked to it
+     * each collection its rule, synonym and stopwords sets' states (`sets`, BR-14) and the sets linked to it
      * that the plugin does not own (`alsoLinked`, BR-3). `orphans` counts the rows kept for
      * collections no longer declared (BR-21), in every state.
      *
@@ -171,7 +171,12 @@ class Utility extends BaseUtility
         }
 
         try {
-            $row['sets'] = array_map(fn(array $set) => $set + ['description' => Rules::describeState($set)], $plugin->rules->state($handle));
+            $row['sets'] = [];
+
+            foreach ($plugin->rules->state($handle) as $kind => $set) {
+                $row['sets'][$kind] = $set + ['description' => Rules::describeState($set, $kind)];
+            }
+
             $row['setsBehind'] = array_filter($row['sets'], fn(array $set) => in_array($set['state'], [Rules::STATE_NOT_LIVE, Rules::STATE_OUT_OF_STEP], true)) !== [];
         } catch (Throwable $e) {
             $row['error'] ??= $e->getMessage();

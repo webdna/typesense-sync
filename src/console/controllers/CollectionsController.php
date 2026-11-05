@@ -282,8 +282,8 @@ class CollectionsController extends Controller
             return false;
         }
 
-        foreach ($states as $row) {
-            $this->stdout('  ' . $row['name'] . ': ' . Rules::describeState($row) . "\n", match ($row['state']) {
+        foreach ($states as $kind => $row) {
+            $this->stdout('  ' . $row['name'] . ': ' . Rules::describeState($row, $kind) . "\n", match ($row['state']) {
                 Rules::STATE_IN_STEP => Console::FG_GREEN,
                 Rules::STATE_UNKNOWN => Console::FG_RED,
                 default => Console::FG_YELLOW,
@@ -337,7 +337,7 @@ class CollectionsController extends Controller
     }
 
     /**
-     * Push the collection's rule and synonym sets when Typesense's differ from Craft's (BR-15).
+     * Push the collection's rule, synonym and stopwords sets when Typesense's differ from Craft's (BR-15).
      * Nothing to do where apply left no live collection to search.
      */
     private function applySets(string $handle, string $action): bool

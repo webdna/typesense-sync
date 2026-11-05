@@ -60,11 +60,34 @@ class Stopword extends Model
     }
 
     /**
-     * Trimmed and lower case: the form a stopword is stored and compared in (BR-2).
+     * Trimmed and lower case: the form a stopword is stored in (BR-2). Compare with Typesense's
+     * copy through {@see fold()}.
      */
     public static function normalise(mixed $word): string
     {
         return mb_strtolower(trim((string)$word));
+    }
+
+    /**
+     * The word as Typesense reads it back, for comparing only, never for storing (BR-4, BR-5).
+     *
+     * 30.0 folds a stopword before keeping it: compatibility forms and Latin letters become plain
+     * ASCII (café → cafe, straße → strasse, ² → 2), other scripts stay as they are. Without the
+     * fold, a set holding "café" would never read as in step with Craft's row.
+     *
+     * @since 1.2.0
+     */
+    public static function fold(mixed $word): string
+    {
+        $word = self::normalise($word);
+
+        if (class_exists(\Normalizer::class)) {
+            $word = (string)\Normalizer::normalize($word, \Normalizer::FORM_KC);
+        }
+
+        $latinAscii = class_exists(\Transliterator::class) ? \Transliterator::create('Latin-ASCII') : null;
+
+        return $latinAscii !== null ? self::normalise($latinAscii->transliterate($word)) : $word;
     }
 
     public function attributeLabels(): array
