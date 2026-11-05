@@ -40,7 +40,7 @@ class Search extends Component
     /**
      * Embedded parameters the plugin sets itself; a caller's value for one is ignored.
      */
-    public const RESERVED_PARAMS = ['filter_by', 'exclude_fields', 'expires_at'];
+    public const RESERVED_PARAMS = ['filter_by', 'exclude_fields', 'stopwords', 'expires_at'];
 
     /**
      * Caller parameters the plugin reads rather than embedding as they are.
@@ -143,12 +143,15 @@ class Search extends Component
     /**
      * The parameters a scoped key for the collection embeds (BR-18), or null when no key could be
      * made for it: the plugin is unconfigured, the collection is not declared, there is no
-     * usable search-only key, or an EVENT_DEFINE_SCOPED_KEY handler refused it.
+     * usable search-only key, its name resolves to nothing, or an EVENT_DEFINE_SCOPED_KEY handler
+     * refused it.
      *
      * `filter_by` ANDs the collection's publication window (unless its config turns it off), the
      * caller's filter and every filter added by EVENT_DEFINE_SCOPED_KEY, each in parentheses so an
      * `||` in one cannot widen another. `exclude_fields` is the collection's config plus the
-     * caller's and the handlers' additions. `expires_at` is now + TTL.
+     * caller's and the handlers' additions. `stopwords` is the collection's stopwords set, always,
+     * so stopwords apply with no front-end change and the browser cannot switch them off (BR-3).
+     * `expires_at` is now + TTL.
      *
      * @param array<string, mixed> $params As for scopedKey().
      * @return array<string, mixed>|null
@@ -157,7 +160,7 @@ class Search extends Component
     {
         $collection = $this->collection($handle);
 
-        if ($collection === null || $this->searchKey() === null) {
+        if ($collection === null || $this->searchKey() === null || $this->liveName($collection) === null) {
             return null;
         }
 
@@ -217,6 +220,9 @@ class Search extends Component
             $embedded['exclude_fields'] = implode(',', $exclude);
         }
 
+        // Never left out, even with no stopwords: the set always exists (BR-1), and leaving it out
+        // would let a request's own `stopwords=` choose a set.
+        $embedded['stopwords'] = $this->plugin()->rules->setName($handle, Rules::KIND_STOPWORDS);
         $embedded['expires_at'] = $now + $this->ttl($params);
 
         return $embedded;

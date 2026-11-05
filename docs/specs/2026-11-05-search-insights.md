@@ -503,9 +503,31 @@ in flight at once.
       `CollectionsTest`'s scripted requests the stopwords set's GET (and PUT when missing). 3 new strings.
       **Mutation-checked:** pushing `[]` for an empty list fails the suite at the first apply.
       B5 #1 green on 8.2 + 8.4: 287 unit + 167 integration; #2 no output; #3 valid.
-- [ ] **1.3 Stopwords in every key** - `src/services/Search.php` (`RESERVED_PARAMS`, `scopedKeyParams()`),
+- [x] **1.3 Stopwords in every key** - `src/services/Search.php` (`RESERVED_PARAMS`, `scopedKeyParams()`),
       `src/services/Collections.php` (ensureSets before create)
       Rules: BR-3 · Verify: B5 #1, TS-1, TN-2, regression rows 1-2
+      *As built (5 Nov 2026):* `scopedKeyParams()` embeds `stopwords` = `Rules::setName($handle,
+      KIND_STOPWORDS)` (the one name builder, `<live alias>_stopwords`) on every key, never left out
+      even with no words, since leaving it out would let a request's `stopwords=` pick a set. It is
+      written after the caller's parameters, and `stopwords` joins `RESERVED_PARAMS`, so a caller's
+      value is ignored with the `filter_by` warning (TN-2). A `DefineScopedKeyEvent` handler cannot
+      reach it at all: the event carries only `filters` / `excludeFields` back, and `$event->params`
+      is a copy. A collection whose name resolves to nothing now gets no key from `scopedKey()` either
+      (no set can be named); `searchConfig()` already returned null. **`Collections.php` unchanged:**
+      `ensureSets()` (all `Rules::KINDS`) already runs before create (:373), before a link (:447) and
+      before a rebuild (:702), verified, not rebuilt. Regression row 2: `LINK_KEYS` still holds only
+      curation and synonym sets and `src/` never names `stopword_sets`. **TS-1's fixture is
+      strengthened:** with `drop_tokens_threshold: 0`, "the garden" finds only "the garden room" with
+      or without stopwords, so steps 2-3 could not fail; a third document, "garden shed", matches
+      only when *the* is dropped (steps 2-3 expect garden + shed, step 3 also with `stopwords=other`;
+      step 4 also checks "the garden" is back to one). **Upgrade trap (profile Traps):** a 1.1.0 site
+      has no set until its first `collections/apply`, and every key now names it, so search fails
+      in between - 5.x's README deploy step must say so. Tests: unit `SearchTest` +1 (BR-3/TN-2:
+      caller `''` and another set, a handler writing `params`, an explicit name) and the exact-shape
+      test gains the key; integration `SearchTest` +1 (TS-1). **Mutation-checked (BR-3):** dropping
+      the embed fails both unit tests and TS-1. B5 #1 green on 8.2 + 8.4: 288 unit + 168 integration
+      (one 8.2 run had a `UtilityTest` timeout error that passed alone and on a full re-run); #2 no
+      output; #3 valid.
 - [ ] **1.4 Stopwords tab** - `src/controllers/StopwordsController.php`, `src/templates/stopwords/_index.twig`,
       `_section/layout.twig` + `_section/index.twig` (tab, count column), URL rule in `TypesenseSync.php`
       Rules: BR-1, BR-2 · Verify: B5 #1, TS-2, TN-15

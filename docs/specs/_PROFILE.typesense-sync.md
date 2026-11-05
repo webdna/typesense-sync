@@ -161,7 +161,10 @@ docker compose run --rm php composer validate --strict --no-plugins
   set named `<name>`." — every search, not just ones containing a stopword. So the set must exist
   before any key can name it: an empty list is pushed as `Rules::EMPTY_STOPWORD`, one inert token,
   and `ensureSets()` makes it before every build. Deleting the set by hand breaks search until the
-  next apply or save.
+  next apply or save. **Since 1.2.0 every scoped key names it** (`Search::scopedKeyParams()`, BR-3),
+  so a site upgrading from 1.1.0 has no working search between deploying the code and its first
+  `collections/apply` — nothing else makes the set for an existing collection. The README's deploy
+  step (BR-24) must say so.
 - **A stopwords set reads back changed** (30.0): `GET /stopwords/<name>` wraps it as
   `{"stopwords": {"id", "stopwords": [...]}}`, the words lower case, each once, in no stable order,
   and a phrase split into its words. Compare only through `Rules::countDifferingWords()`. A scoped
