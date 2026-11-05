@@ -2,7 +2,7 @@
 spec: Stopwords, presets and search insights
 slug: search-insights
 status: draft
-version: 0.4
+version: 0.5
 date: 2026-11-05
 author: Claude, with Sam Birch
 client: webdna (Plugin Store product); first site St Monica Trust
@@ -13,7 +13,7 @@ related: [2026-09-30-typesense-sync.md, 2026-10-29-typesense-rules.md, _scope/se
 
 # Stopwords, presets and search insights
 
-> **Status:** draft - **Version:** 0.4 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
+> **Status:** draft - **Version:** 0.5 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
 > Editors can see what people search for and what finds nothing, fix a failed search in two clicks,
 > and tell search which words to ignore; developers can set how search behaves in one place.
 
@@ -209,7 +209,7 @@ daily update (BR-17). Uninstall drops both tables (BR-7).
 | BR-17 | Each update deletes count rows older than 400 days. |
 | BR-18 | Insights shows a period of 7 (default), 30 or 90 days ending today. Both tables list up to 50 searches by period count, highest first, with ties alphabetical. *Change* compares the period with the one before it, as a percentage, or *New* when the earlier period had none. *No-results searches* has no change column. |
 | BR-19 | A no-results search reads *Has a synonym* when any of the collection's enabled synonym groups contains it as a word or main term, and *Has a rule* when an enabled rule's query equals it (case-insensitive, any match type). Add synonym opens the new-group form with the search as its first word. Add rule opens the new-rule form with it as the query, match *Exact*. Nothing is saved until the editor saves. |
-| BR-20 | New permission `typesense-sync:viewInsights`, label *View search insights*. The Typesense nav item and the collections page show for either permission. Insights needs view. Stopwords, rules and synonyms need `manageRules`. The Add buttons show only to someone holding both. Every action checks its own permission and answers 403 otherwise. |
+| BR-20 | New permission `typesense-sync:viewInsights`, label *View search insights*. The Typesense nav item and the collections page show for either permission. Insights needs either permission: `manageRules` includes it, because the editors who fix searches need to see them (Sam, 5 Nov). Stopwords, rules and synonyms need `manageRules`, and so do the Add buttons. `viewInsights` alone gives Insights and nothing else. Every action checks its own permission and answers 403 otherwise. |
 | BR-21 | Search terms are visitors' own text: every one is escaped where it is shown, and used only as a prefill value, never as markup. |
 | BR-23 | **Typesense cannot be asked whether it records searches.** Without the server flags, 30.0 accepts analytics rules and events and records nothing, and `POST /config` answers success to any key (probed 5 Nov 2026). So when a collection's updates span two or more UTC days and none has found a search, Insights says "No searches have been recorded since <date>. The Typesense server may not have search analytics switched on." It never says analytics are off, and setup never reports them off. |
 | BR-24 | **Nothing runs on `craft up`.** Setup is only ever `typesense-sync/collections/apply` (or `setup`), which already applies analytics rules (declared and insights), presets, and the sets and their links. The README shows adding it as a deploy step after `craft up`, and says an unreachable Typesense makes it exit 1, so a site chooses whether that fails its deploy. A hook on `up` was rejected (0.4): it would also run on every local and CI `up`, writing to a cluster that may be shared, and split apply into two paths. |
@@ -349,7 +349,7 @@ browser pass (task 5.1).
 |---|---|---|
 | 1 | As a viewInsights-only user, GET the collection page | Tabs: Insights only; no Add buttons |
 | 2 | GET stopwords, rules, synonyms tabs; POST stopwords/save | 403 each |
-| 3 | As a manageRules-only user, GET insights | 403; Insights tab absent |
+| 3 | As a manageRules-only user, GET insights | Insights shown, with the Add buttons |
 *Success criterion: each permission opens exactly its own screens.*
 
 **TS-8 - Empty states** - *covers AC-9, BR-23* - integration
@@ -501,7 +501,6 @@ in flight at once.
 
 | # | Question | Owner | State |
 |---|---|---|---|
-| 2 | Should holding *Manage Typesense rules* also show Insights, since editors fixing searches need to see them? This spec keeps them separate, so an admin grants both | Sam | **Open - blocking sign-off** |
 | 3 | Is 1,000 the right default for `analytics.insightsLimit`? A higher limit means more exact long-tail figures and a larger destination | Sam | Open - not blocking (configurable) |
 
 **Assumptions**
@@ -622,6 +621,7 @@ docker compose run --rm php composer validate --strict --no-plugins
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-11-05 | 0.5 | Appendix A row 2 closed: *Manage Typesense rules* also shows Insights (Sam, 5 Nov) - BR-20, TS-7 step 3 | Sam Birch |
 | 2026-11-05 | 0.4 | Sam: setup stays the `collections/apply` command, no `up` hook. BR-24 rewritten (README deploy step); BR-25 self-repair kept; TS-10 rewritten, TN-20 and the `up` regression row removed, task 3.3, B2, B3 | Claude, with Sam Birch |
 | 2026-11-05 | 0.3 | Automatic setup on deploy (Sam): BR-24 safe apply after `craft up`, on by default; BR-25 daily update recreates missing insights rules; §2, journey 4, TS-10, TN-19 to TN-21, task 3.3, B2, B3, regression row | Claude, with Sam Birch |
 | 2026-11-05 | 0.2 | Appendix A row 1 closed: Sam confirmed analytics is on for St Monica's `prod_CONTENT` (5 Nov) | Sam Birch |
