@@ -186,6 +186,8 @@ class TypesenseSync extends Plugin
 
             // One screen: words are added and deleted on the tab itself.
             $event->rules["$base/stopwords"] = 'typesense-sync/stopwords/index';
+            // Read only, for either permission (BR-20); the period is `?days=`.
+            $event->rules["$base/insights"] = 'typesense-sync/insights/index';
         });
     }
 

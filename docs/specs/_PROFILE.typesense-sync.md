@@ -267,6 +267,13 @@ docker compose run --rm php composer validate --strict --no-plugins
   only after its TTR expires, so the TTR is the retry backoff.
 - **A static or page cache that outlives a scoped key's TTL** serves an expired key and search
   silently fails for anonymous visitors.
+- **Craft's editable table writes a text cell into its `<textarea>` unescaped** (`editableTable.twig`
+  passes `html: value` to `tag()`; its visible preview div escapes). A value containing
+  `</textarea>` breaks out of the field (verified Craft 5, 6 Nov 2026, insights task 4.2). Hand the
+  table each value as `Template::raw(Html::encode($value))`: the preview prints it once, the
+  textarea gets it encoded (`SynonymsController::wordRows()`). Plain `|e` double-escapes the preview.
+- **Craft draws no tab strip for a single tab.** A page whose user may see only one tab shows
+  none; assert on the page's content, not on the tab link.
 
 ## 6. Working conventions
 

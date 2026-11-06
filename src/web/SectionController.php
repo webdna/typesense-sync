@@ -16,7 +16,7 @@ use yii\web\NotFoundHttpException;
 use yii\web\Response;
 
 /**
- * What the Typesense section's controllers (rules, synonyms, stopwords) share: who may ask, which collection is meant, and
+ * What the Typesense section's controllers (rules, synonyms, stopwords, insights) share: who may ask, which collection is meant, and
  * how a write goes live.
  *
  * Every request is CP-only and needs its action's own permission (BR-13, BR-20): *Manage
@@ -50,7 +50,7 @@ abstract class SectionController extends Controller
     protected array|int|bool $allowAnonymous = self::ALLOW_ANONYMOUS_NEVER;
 
     /**
-     * One of `Rules::KINDS`.
+     * One of `Rules::KINDS`, or `TAB_INSIGHTS`: the tab this controller's screens sit under.
      */
     abstract protected function kind(): string;
 
@@ -117,6 +117,24 @@ abstract class SectionController extends Controller
     protected static function landingTab(): string
     {
         return self::canManageRules() ? Rules::KIND_RULES : self::TAB_INSIGHTS;
+    }
+
+    /**
+     * A new-row form's prefill from the query string (BR-19): the trimmed text, cut to the 255
+     * characters a search term holds, or null when absent, blank or not text. Visitors typed it,
+     * so it only ever becomes a field's value, escaped (BR-21).
+     *
+     * @since 1.2.0
+     */
+    protected function prefill(string $name): ?string
+    {
+        $value = $this->request->getQueryParam($name);
+
+        if (!is_string($value) || ($value = trim($value)) === '') {
+            return null;
+        }
+
+        return mb_substr($value, 0, 255);
     }
 
     /**
@@ -299,16 +317,17 @@ abstract class SectionController extends Controller
     /**
      * Everything a collection's tab shows around its rows: the declared collections for the
      * switcher, and the state of both sets for the banner. The state is the only thing read from
-     * Typesense, and a failure to read it is a state, never an error (BR-19).
+     * Typesense, and a failure to read it is a state, never an error (BR-19). Without `$withState`
+     * nothing is read from Typesense and there is no banner: Insights shows no set state.
      *
      * @return array<string, mixed>
      */
-    protected function tabVariables(string $collection): array
+    protected function tabVariables(string $collection, bool $withState = true): array
     {
         $rules = self::plugin()->rules;
 
         try {
-            $state = $rules->state($collection);
+            $state = $withState ? $rules->state($collection) : [];
         } catch (Throwable $e) {
             Craft::warning(sprintf('Could not read the rule state of "%s": %s', $collection, $e->getMessage()), TypesenseSync::HANDLE);
             $state = array_fill_keys(Rules::KINDS, [

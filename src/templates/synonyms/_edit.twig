@@ -21,7 +21,8 @@
   confirm: 'Delete the synonym group “{name}”?'|t('typesense-sync', {name: name}),
   destructive: true,
 }] : null %}
-{% set rows = group.words|map(word => {word: word}) %}
+{# Each word encoded and marked safe by SynonymsController::wordRows(): Craft's table writes it into the textarea unescaped. #}
+{% set rows = wordRows %}
 {% set title = group.id ? name : 'New group'|t('typesense-sync') %}
 
 {% block tab %}
@@ -65,7 +66,7 @@
       id: 'words',
       name: 'words',
       cols: {word: {heading: 'Word or phrase'|t('typesense-sync'), type: 'singleline'}},
-      rows: rows is empty ? [{word: ''}, {word: ''}] : rows,
+      rows: rows is empty ? [{word: ''}, {word: ''}] : (not group.id and rows|length == 1 ? rows|push({word: ''}) : rows),
       allowAdd: true,
       allowDelete: true,
       allowReorder: true,

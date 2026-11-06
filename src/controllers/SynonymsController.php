@@ -3,6 +3,9 @@
 namespace webdna\typesensesync\controllers;
 
 use Craft;
+use craft\helpers\Html;
+use craft\helpers\Template;
+use Twig\Markup;
 use webdna\typesensesync\models\SynonymGroup;
 use webdna\typesensesync\services\Rules;
 use webdna\typesensesync\web\SectionController;
@@ -65,11 +68,18 @@ class SynonymsController extends SectionController
         $collection = $this->requireCollection($collection);
 
         if ($group === null) {
-            $group = $groupId !== null ? $this->requireRow($groupId) : new SynonymGroup(['collection' => $collection]);
+            // Add synonym on Insights opens a new group with the search that found nothing as its
+            // first word (BR-19); nothing is saved until the editor saves.
+            $word = $this->prefill('word');
+            $group = $groupId !== null ? $this->requireRow($groupId) : new SynonymGroup([
+                'collection' => $collection,
+                'words' => $word !== null ? [$word] : [],
+            ]);
         }
 
         return $this->renderTemplate('typesense-sync/synonyms/_edit.twig', [
             'group' => $group,
+            'wordRows' => self::wordRows($group->words),
         ] + $this->tabVariables($collection));
     }
 
@@ -113,6 +123,20 @@ class SynonymsController extends SectionController
         }
 
         return $this->goLive($group->collection, Craft::t('typesense-sync', 'Synonym group saved.'), ['id' => $group->id], RulesController::tabUrl($group->collection, Rules::KIND_SYNONYMS));
+    }
+
+    /**
+     * The words as the editable table's rows. Craft's table writes a text cell into its textarea
+     * unescaped (`html: value`) and into its preview escaped, so each word goes in already
+     * encoded and marked safe: the preview prints it once, the textarea gets it encoded. A word
+     * prefilled from a visitor's search (`</textarea>…`) cannot break out (BR-21, TN-10).
+     *
+     * @param string[] $words
+     * @return list<array{word: Markup}>
+     */
+    private static function wordRows(array $words): array
+    {
+        return array_map(fn(string $word) => ['word' => Template::raw(Html::encode($word))], array_values($words));
     }
 
     /**

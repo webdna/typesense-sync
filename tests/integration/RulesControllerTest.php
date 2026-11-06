@@ -33,17 +33,23 @@ use craft\web\UrlManager;
 use craft\web\UrlRule;
 use craft\web\View;
 use DateTime;
+use DateTimeZone;
 use ReflectionProperty;
 use Throwable;
 use Typesense\Client as TypesenseClient;
+use webdna\typesensesync\controllers\InsightsController;
 use webdna\typesensesync\jobs\PushRules;
+use webdna\typesensesync\jobs\UpdateInsights;
 use webdna\typesensesync\models\Rule;
 use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\models\Stopword;
 use webdna\typesensesync\models\SynonymGroup;
+use webdna\typesensesync\records\InsightsUpdateRecord;
 use webdna\typesensesync\records\RuleRecord;
+use webdna\typesensesync\records\SearchCountRecord;
 use webdna\typesensesync\records\StopwordRecord;
 use webdna\typesensesync\records\SynonymRecord;
+use webdna\typesensesync\services\Insights;
 use webdna\typesensesync\services\Rules;
 use webdna\typesensesync\tests\fixtures\formatters\DocumentFormatter;
 use webdna\typesensesync\tests\Support\TestCollections;
@@ -101,6 +107,8 @@ class RulesControllerTest extends Unit
         Db::delete(RuleRecord::TABLE);
         Db::delete(SynonymRecord::TABLE);
         Db::delete(StopwordRecord::TABLE);
+        Db::delete(SearchCountRecord::TABLE);
+        Db::delete(InsightsUpdateRecord::TABLE);
         Db::delete(Table::QUEUE);
 
         $this->news = $this->createSection('news');
@@ -114,7 +122,10 @@ class RulesControllerTest extends Unit
         Db::delete(RuleRecord::TABLE);
         Db::delete(SynonymRecord::TABLE);
         Db::delete(StopwordRecord::TABLE);
+        Db::delete(SearchCountRecord::TABLE);
+        Db::delete(InsightsUpdateRecord::TABLE);
         TestCollections::deleteAll($this->admin, $this->prefix);
+        Craft::$app->getRequest()->setQueryParams([]);
         $this->plugin->targets->setSettings(null);
         $this->plugin->client->setClient(null);
         Craft::$app->getUser()->setIdentity(null);
@@ -160,7 +171,7 @@ class RulesControllerTest extends Unit
         $this->assertSame($insights, $this->dispatch('rules/collection', ['collection' => 'content'], $user, ['method' => 'GET'])->getHeaders()->get('Location'));
 
         foreach ($this->screens($rule, $group) as [$route, $params]) {
-            if (in_array($route, ['rules/collections', 'rules/collection'], true)) {
+            if (in_array($route, ['rules/collections', 'rules/collection', 'insights/index'], true)) {
                 continue;
             }
 
@@ -332,6 +343,7 @@ class RulesControllerTest extends Unit
         $this->assertSame(['typesense-sync/synonyms/edit', ['collection' => 'content']], $resolve('typesense/content/synonyms/new'));
         $this->assertSame(['typesense-sync/synonyms/edit', ['collection' => 'content', 'groupId' => '3']], $resolve('typesense/content/synonyms/3'));
         $this->assertSame(['typesense-sync/stopwords/index', ['collection' => 'content']], $resolve('typesense/content/stopwords'));
+        $this->assertSame(['typesense-sync/insights/index', ['collection' => 'content']], $resolve('typesense/content/insights'));
         $this->assertNull($resolve('typesense/content/stopwords/new'), 'words are added on the tab');
         $this->assertNull($resolve('typesense-sync/content/rules'));
     }
@@ -944,6 +956,262 @@ class RulesControllerTest extends Unit
         $this->assertMatchesRegularExpression('/data-ts-set="stopwords" data-ts-set-state="in-step">\s*<span[^>]*><\/span>\s*Stopwords:/', $html);
     }
 
+    // Insights tab (insights spec BR-13, BR-18, BR-19, BR-21, BR-23) -----------------------------
+
+    public function testInsightsShowEachPeriodsFiguresAndTheirChangeFromCraftAlone(): void
+    {
+        // TS-5 through the page (AC-5, AC-6, BR-18). The port leads nowhere: nothing on the page
+        // may ask Typesense, so it renders whole and with no banner.
+        $this->useSettings($this->settings(['port' => '1', 'connectTimeout' => 1, 'timeout' => 1] + $this->insightsValues()));
+        $this->updated(-40);
+        $this->updated(0);
+        $this->counted(SearchCountRecord::KIND_POPULAR, 'garden', 0, 5);
+        $this->counted(SearchCountRecord::KIND_POPULAR, 'garden', -8, 3);
+        $this->counted(SearchCountRecord::KIND_POPULAR, 'theatre', -2, 2);
+        $this->counted(SearchCountRecord::KIND_POPULAR, 'room', -20, 4);
+        $this->counted(SearchCountRecord::KIND_POPULAR, 'shed', -6, 2);
+        $this->counted(SearchCountRecord::KIND_POPULAR, 'shed', -10, 4);
+        $this->counted(SearchCountRecord::KIND_NOHITS, 'nursing hom', -1, 41);
+        $user = $this->user(['accessCp', TypesenseSync::PERMISSION_INSIGHTS]);
+
+        $response = $this->dispatch('insights/index', ['collection' => 'content'], $user, ['method' => 'GET']);
+        $variables = $this->variables($response);
+        $this->assertSame('typesense-sync/insights/_index.twig', $this->template($response));
+        $this->assertSame(InsightsController::STATE_FIGURES, $variables['insightsState']);
+        $this->assertSame(7, $variables['days'], 'the last 7 days show first');
+        $this->assertSame([['garden', 5, 67], ['shed', 2, -50], ['theatre', 2, null]], array_map(fn(array $row) => [$row['query'], $row['searches'], $row['change']], $variables['popular']));
+        $this->assertSame([['nursing hom', 41]], array_map(fn(array $row) => [$row['query'], $row['searches']], $variables['nohits']));
+        $this->assertFalse($variables['queued'], 'updated today, so nothing queued');
+        $html = $this->render($response);
+        $this->assertStringContainsString('data-ts-insights="figures"', $html);
+        $this->assertSame(3, substr_count($html, 'data-ts-insights-row data-change'), 'three popular rows');
+        $this->assertStringContainsString('Up 67%', $html);
+        $this->assertStringContainsString('Down 50%', $html);
+        $this->assertStringContainsString('>New<', $html);
+        $this->assertStringContainsString('data-ts-last-updated', $html);
+        $this->assertStringNotContainsString('data-ts-banner', $html, 'no set state on Insights');
+
+        $thirty = $this->variables($this->dispatch('insights/index', ['collection' => 'content'], $user, ['method' => 'GET', 'query' => ['days' => '30']]));
+        $this->assertSame(30, $thirty['days']);
+        $this->assertSame([['garden', 8, null], ['shed', 6, null], ['room', 4, null], ['theatre', 2, null]], array_map(fn(array $row) => [$row['query'], $row['searches'], $row['change']], $thirty['popular']));
+
+        $ninety = $this->variables($this->dispatch('insights/index', ['collection' => 'content'], $user, ['method' => 'GET', 'query' => ['days' => '90']]));
+        $this->assertSame(90, $ninety['days']);
+        $this->assertCount(4, $ninety['popular']);
+
+        foreach (['13', 'x', ''] as $days) {
+            $this->assertSame(7, $this->variables($this->dispatch('insights/index', ['collection' => 'content'], $user, ['method' => 'GET', 'query' => ['days' => $days]]))['days'], 'a period not offered is 7 days: ' . $days);
+        }
+
+        Db::delete(SearchCountRecord::TABLE, ['day' => $this->day(-1)]);
+        $empty = $this->render($this->dispatch('insights/index', ['collection' => 'content'], $user, ['method' => 'GET']));
+        $this->assertStringContainsString('No searches without results in the last 7 days.', $empty);
+    }
+
+    public function testFromANoResultsSearchToASynonymOrARuleInTwoClicks(): void
+    {
+        // TS-6 (AC-7, BR-19).
+        $this->useSettings($this->settings($this->insightsValues()));
+        $this->updated(-1);
+        $this->updated(0);
+        $this->counted(SearchCountRecord::KIND_NOHITS, 'nursing hom', 0, 41);
+        $this->counted(SearchCountRecord::KIND_NOHITS, 'care hom', 0, 3);
+        $user = $this->user(['accessCp', TypesenseSync::PERMISSION_RULES]);
+        $off = $this->savedGroup(['care hom', 'care home']);
+        $off->enabled = false;
+        $this->assertTrue($this->plugin->rules->saveSynonymGroup($off));
+        $entry = $this->saveEntry('Nursing homes');
+
+        $row = $this->noHitsRow($user, 'nursing hom');
+        $this->assertFalse($row['hasSynonym']);
+        $this->assertFalse($row['hasRule']);
+        $this->assertSame(UrlHelper::cpUrl('typesense/content/synonyms/new', ['word' => 'nursing hom']), $row['addSynonymUrl']);
+        $this->assertSame(UrlHelper::cpUrl('typesense/content/rules/new', ['query' => 'nursing hom']), $row['addRuleUrl']);
+        $this->assertFalse($this->noHitsRow($user, 'care hom')['hasSynonym'], 'a group switched off does not count');
+        $html = $this->render($this->dispatch('insights/index', ['collection' => 'content'], $user, ['method' => 'GET']));
+        $this->assertStringContainsString('data-ts-action="add-synonym"', $html);
+        $this->assertStringContainsString('data-ts-action="add-rule"', $html);
+
+        // Add synonym: the form opens with the search as its first word, and nothing is saved yet.
+        $form = $this->dispatch('synonyms/edit', ['collection' => 'content'], $user, ['method' => 'GET', 'query' => ['word' => ' nursing hom ']]);
+        $this->assertSame(['nursing hom'], $this->variables($form)['group']->words);
+        $this->assertNull($this->variables($form)['group']->id);
+        $this->assertMatchesRegularExpression('/name="words\[0\]\[word\]"[^>]*>nursing hom<\/textarea>/', $this->render($form));
+        $this->assertSame(1, (int)SynonymRecord::find()->count(), 'nothing saved by opening the form');
+
+        $this->dispatch('synonyms/save', ['collection' => 'content', 'words' => ['nursing hom', 'nursing home']], $user);
+        $this->assertTrue($this->noHitsRow($user, 'nursing hom')['hasSynonym']);
+        $this->assertFalse($this->noHitsRow($user, 'nursing hom')['hasRule']);
+        $this->assertStringContainsString('Has a synonym', $this->render($this->dispatch('insights/index', ['collection' => 'content'], $user, ['method' => 'GET'])));
+
+        // Add rule: the form opens with the search as its query, match Exact.
+        $form = $this->dispatch('rules/edit', ['collection' => 'content'], $user, ['method' => 'GET', 'query' => ['query' => 'nursing hom']]);
+        $this->assertSame('nursing hom', $this->variables($form)['rule']->query);
+        $this->assertSame(Rule::MATCH_EXACT, $this->variables($form)['rule']->matchType);
+        $this->assertSame([], $this->ruleIds(), 'nothing saved by opening the form');
+
+        // An editor's own capitals still match (BR-19 is case-insensitive).
+        $this->dispatch('rules/save', ['collection' => 'content', 'query' => 'Nursing Hom', 'matchType' => Rule::MATCH_EXACT, 'pins' => [$entry->id]], $user);
+        $this->assertTrue($this->noHitsRow($user, 'nursing hom')['hasRule']);
+        $html = $this->render($this->dispatch('insights/index', ['collection' => 'content'], $user, ['method' => 'GET']));
+        $this->assertStringContainsString('data-ts-status="synonym rule"', $html);
+        $this->assertStringContainsString('Has a synonym, Has a rule', $html);
+
+        // Without a prefill the new forms are as they were.
+        $this->assertSame([], $this->variables($this->dispatch('synonyms/edit', ['collection' => 'content'], $user, ['method' => 'GET']))['group']->words);
+        $this->assertSame('', $this->variables($this->dispatch('rules/edit', ['collection' => 'content'], $user, ['method' => 'GET', 'query' => ['query' => ['x']]]))['rule']->query, 'only text prefills');
+    }
+
+    public function testAViewOnlyUserSeesInsightsAloneAndAManagerSeesTheAddButtons(): void
+    {
+        // TS-7 steps 1 and 3 (AC-8, BR-20).
+        $this->useSettings($this->settings($this->insightsValues()));
+        $this->updated(-1);
+        $this->updated(0);
+        $this->counted(SearchCountRecord::KIND_NOHITS, 'nursing hom', 0, 41);
+        $viewer = $this->user(['accessCp', TypesenseSync::PERMISSION_INSIGHTS]);
+        $manager = $this->user(['accessCp', TypesenseSync::PERMISSION_RULES]);
+
+        $response = $this->dispatch('insights/index', ['collection' => 'content'], $viewer, ['method' => 'GET']);
+        $this->assertSame(200, $response->getStatusCode());
+        $variables = $this->variables($response);
+        $this->assertFalse($variables['canManageRules']);
+        $this->assertNull($variables['nohits'][0]['addSynonymUrl']);
+        $this->assertNull($variables['nohits'][0]['addRuleUrl']);
+        $html = $this->render($response);
+        // One tab is no tab strip: Craft draws one only for two or more.
+        $this->assertStringContainsString('data-ts-insights="figures"', $html);
+
+        foreach (['rules', 'synonyms', 'stopwords'] as $tab) {
+            $this->assertStringNotContainsString('typesense/content/' . $tab . '"', $html, $tab . ' tab');
+        }
+
+        $this->assertStringNotContainsString('data-ts-action="add-', $html, 'no Add buttons');
+        $this->assertStringNotContainsString('typesense/content/synonyms/new', $html);
+
+        $html = $this->render($this->dispatch('insights/index', ['collection' => 'content'], $manager, ['method' => 'GET']));
+
+        foreach (['rules', 'synonyms', 'stopwords', 'insights'] as $tab) {
+            $this->assertStringContainsString('typesense/content/' . $tab, $html, $tab . ' tab');
+        }
+
+        $this->assertStringContainsString('data-ts-action="add-synonym"', $html);
+
+        // The base class's row actions mean nothing here: 403 for a viewer, 404 for a manager.
+        foreach (['insights/delete' => ['id' => 1], 'insights/reorder' => ['ids' => '[]'], 'insights/toggle' => ['id' => 1]] as $action => $body) {
+            $this->assertRefused(ForbiddenHttpException::class, $action, $body, $viewer);
+            $this->assertRefused(NotFoundHttpException::class, $action, $body, $manager);
+        }
+
+        $this->assertRefused(NotFoundHttpException::class, 'insights/index', ['collection' => 'nope'], $viewer, ['method' => 'GET']);
+    }
+
+    public function testEveryInsightsEmptyStateSaysWhyAndWhatHappensNext(): void
+    {
+        // TS-8 steps 1-3 and 5 (AC-9), TN-5 (BR-23).
+        $user = $this->user(['accessCp', TypesenseSync::PERMISSION_INSIGHTS]);
+        $open = fn() => $this->dispatch('insights/index', ['collection' => 'content'], $user, ['method' => 'GET']);
+
+        $this->useSettings($this->settings());
+        $response = $open();
+        $this->assertSame(InsightsController::STATE_OFF, $this->variables($response)['insightsState']);
+        $this->assertStringContainsString('Insights are off for this collection.', $this->render($response));
+        $this->assertSame(0, $this->countJobs(UpdateInsights::class), 'nothing queued while off');
+
+        $this->useSettings($this->settings(['analytics' => ['enabled' => false]] + $this->insightsValues()));
+        $response = $open();
+        $this->assertSame(InsightsController::STATE_ANALYTICS_OFF, $this->variables($response)['insightsState']);
+        $this->assertStringContainsString('<code>analytics.enabled</code>', $this->render($response));
+        $this->assertSame(0, $this->countJobs(UpdateInsights::class), 'nothing queued while analytics are off');
+
+        $this->useSettings($this->settings($this->insightsValues()));
+        $response = $open();
+        $this->assertSame(InsightsController::STATE_WAITING, $this->variables($response)['insightsState']);
+        $this->assertStringContainsString('Figures appear after two daily updates', $this->render($response));
+
+        $this->updated(-2);
+        $response = $open();
+        $this->assertSame(InsightsController::STATE_STARTED, $this->variables($response)['insightsState']);
+        $this->assertSame($this->day(-2), $this->variables($response)['first']->format('Y-m-d'));
+        $this->assertStringContainsString('Insights started on', $this->render($response));
+        $this->assertStringContainsString('Figures appear after the next daily update.', $this->render($response));
+
+        // TN-5: updates on two days, none found a search.
+        $this->updated(0);
+        $response = $open();
+        $this->assertSame(InsightsController::STATE_UNRECORDED, $this->variables($response)['insightsState']);
+        $html = $this->render($response);
+        $this->assertStringContainsString('No searches have been recorded since', $html);
+        $this->assertStringContainsString('The Typesense server may not have search analytics switched on.', $html);
+        $this->assertStringNotContainsString('analytics are off', $html, 'never says they are off');
+
+        // One search found, even only at the starting point: figures, however few.
+        $this->counted(SearchCountRecord::KIND_POPULAR, 'garden', -2, 0);
+        $response = $open();
+        $this->assertSame(InsightsController::STATE_FIGURES, $this->variables($response)['insightsState']);
+        $this->assertStringContainsString('No searches in the last 7 days.', $this->render($response));
+    }
+
+    public function testOpeningInsightsQueuesOneUpdateWhenTheLastIsADayOld(): void
+    {
+        // BR-13, TN-16.
+        $this->useSettings($this->settings($this->insightsValues()));
+        $user = $this->user(['accessCp', TypesenseSync::PERMISSION_INSIGHTS]);
+        $open = fn() => $this->dispatch('insights/index', ['collection' => 'content'], $user, ['method' => 'GET']);
+
+        // Never updated: the first visit queues one, the next does not.
+        $first = $open();
+        $this->assertTrue($this->variables($first)['queued']);
+        $this->assertStringContainsString('data-ts-queued', $this->render($first));
+        $this->assertFalse($this->variables($open())['queued']);
+        $this->assertSame(1, $this->countJobs(UpdateInsights::class));
+        $job = Craft::$app->getQueue()->serializer->unserialize((string)(new Query())->select(['job'])->from(Table::QUEUE)->scalar());
+        $this->assertInstanceOf(UpdateInsights::class, $job);
+        $this->assertSame('content', $job->collection);
+
+        // 25 hours old: one job for two visits.
+        Db::delete(Table::QUEUE);
+        Craft::$app->getCache()->delete(Insights::lockKey('content'));
+        $this->updated(-1, new DateTime('-25 hours'));
+        $open();
+        $open();
+        $this->assertSame(1, $this->countJobs(UpdateInsights::class));
+
+        // An hour old: none.
+        Db::delete(Table::QUEUE);
+        Db::delete(InsightsUpdateRecord::TABLE);
+        Craft::$app->getCache()->delete(Insights::lockKey('content'));
+        $this->updated(0, new DateTime('-1 hour'));
+        $this->assertFalse($this->variables($open())['queued']);
+        $this->assertSame(0, $this->countJobs(UpdateInsights::class));
+
+        // The service's own clock: the same record is stale a day later.
+        $this->assertTrue($this->plugin->insights->queueIfStale('content', new DateTime('+1 day')));
+        $this->assertFalse($this->plugin->insights->queueIfStale('content', new DateTime('+1 day')), 'the lock holds');
+    }
+
+    public function testSearchTermsAreEscapedInBothTablesAndThePrefilledForms(): void
+    {
+        // TN-10 (BR-21).
+        $term = '<script>alert("x")</script> & \'q\'';
+        $this->useSettings($this->settings($this->insightsValues()));
+        $this->updated(-1);
+        $this->updated(0);
+        $this->counted(SearchCountRecord::KIND_POPULAR, $term, 0, 3);
+        $this->counted(SearchCountRecord::KIND_NOHITS, $term, 0, 2);
+        $user = $this->user(['accessCp', TypesenseSync::PERMISSION_RULES]);
+
+        $html = $this->render($this->dispatch('insights/index', ['collection' => 'content'], $user, ['method' => 'GET']));
+        $this->assertStringNotContainsString($term, $html);
+        $this->assertSame(2, substr_count($html, '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#039;q&#039;'), 'once in each table');
+
+        foreach (['synonyms/edit' => 'word', 'rules/edit' => 'query'] as $route => $param) {
+            $html = $this->render($this->dispatch($route, ['collection' => 'content'], $user, ['method' => 'GET', 'query' => [$param => $term]]));
+            $this->assertStringNotContainsString($term, $html, $route);
+            $this->assertStringContainsString('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;', $html, $route . ' prefilled, escaped');
+        }
+    }
+
     // Helpers ----------------------------------------------------------------------------------
 
     /**
@@ -974,6 +1242,7 @@ class RulesControllerTest extends Unit
             ['synonyms/edit', ['collection' => 'content']],
             ['synonyms/edit', ['collection' => 'content', 'groupId' => $group->id]],
             ['stopwords/index', ['collection' => 'content']],
+            ['insights/index', ['collection' => 'content']],
         ];
     }
 
@@ -1017,11 +1286,12 @@ class RulesControllerTest extends Unit
      * the URL rule's route params; a POST as the body.
      *
      * @param array<string, mixed> $params
-     * @param array{cp?: bool, method?: string, csrf?: bool, json?: bool} $options
+     * @param array{cp?: bool, method?: string, csrf?: bool, json?: bool, query?: array<string, mixed>} $options
      */
     private function dispatch(string $route, array $params, ?User $user, array $options = []): Response
     {
         $request = Craft::$app->getRequest();
+        $request->setQueryParams($options['query'] ?? []);
         Craft::$app->getUser()->setIdentity($user);
         $method = $options['method'] ?? 'POST';
         $_SERVER['REQUEST_METHOD'] = $method;
@@ -1234,6 +1504,58 @@ class RulesControllerTest extends Unit
         Db::delete(Table::QUEUE);
 
         return $entry;
+    }
+
+    /**
+     * Settings values that switch insights on for `content`.
+     *
+     * @return array<string, mixed>
+     */
+    private function insightsValues(): array
+    {
+        return [
+            'collections' => ['content' => ['insights' => true]],
+            'analytics' => ['enabled' => true],
+        ];
+    }
+
+    /**
+     * A UTC day, `$offset` days from today, as the counts table stores it.
+     */
+    private function day(int $offset): string
+    {
+        return (new DateTime('now', new DateTimeZone('UTC')))->modify(sprintf('%+d days', $offset))->format('Y-m-d');
+    }
+
+    /**
+     * A daily update's record for `content`, last run at `$at` (now when null).
+     */
+    private function updated(int $offset, ?DateTime $at = null): void
+    {
+        $at = Db::prepareDateForDb($at ?? new DateTime());
+        Db::insert(InsightsUpdateRecord::TABLE, ['collection' => 'content', 'day' => $this->day($offset), 'dateCreated' => $at, 'dateUpdated' => $at]);
+    }
+
+    /**
+     * One day's count of a search for `content`.
+     */
+    private function counted(string $kind, string $query, int $offset, int $added): void
+    {
+        Db::insert(SearchCountRecord::TABLE, ['collection' => 'content', 'kind' => $kind, 'query' => $query, 'day' => $this->day($offset), 'total' => $added, 'added' => $added]);
+    }
+
+    /**
+     * The Insights tab's row for one search that found nothing.
+     *
+     * @return array<string, mixed>
+     */
+    private function noHitsRow(User $user, string $query): array
+    {
+        $rows = $this->variables($this->dispatch('insights/index', ['collection' => 'content'], $user, ['method' => 'GET']))['nohits'];
+        $found = array_values(array_filter($rows, fn(array $row) => $row['query'] === $query));
+        $this->assertCount(1, $found, $query);
+
+        return $found[0];
     }
 
     private function countJobs(?string $class = null): int

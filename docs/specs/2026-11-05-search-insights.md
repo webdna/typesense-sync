@@ -13,7 +13,7 @@ related: [2026-09-30-typesense-sync.md, 2026-10-29-typesense-rules.md, _scope/se
 
 # Stopwords, presets and search insights
 
-> **Status:** approved - **Version:** 1.0.3 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
+> **Status:** approved - **Version:** 1.0.4 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
 > Editors can see what people search for and what finds nothing, fix a failed search in two clicks,
 > and tell search which words to ignore; developers can set how search behaves in one place.
 
@@ -142,7 +142,9 @@ rejected: a search that was popular two years ago would top the list for ever.
 - **Nothing being recorded:** after two days of daily updates with no searches at all, the tab says the
   server may not be recording searches and names the setting to check. Typesense cannot be asked
   directly whether it records them (BR-23).
-- **Switched on, no figures yet:** "Insights started on 5 Nov. Figures appear after the first daily
+- **Switched on, no update yet:** "Insights are on. Figures appear after two daily updates: the
+  first only takes a starting point."
+- **Switched on, no figures yet:** "Insights started on 5 Nov. Figures appear after the next daily
   update." The first update only takes a starting point (BR-15), so the first figures appear the day
   after.
 - **Stopwords, none yet:** the tab explains what a stopword is, gives an example, and says one word
@@ -370,7 +372,7 @@ browser pass (task 5.1).
 |---|---|---|
 | 1 | Insights off; open the tab | "Insights are off for this collection…" |
 | 2 | On, analytics disabled in config | Names `analytics.enabled` |
-| 3 | On, before any update | "Insights started on … Figures appear after the first daily update." |
+| 3 | On, before any update; then after the first | "Figures appear after two daily updates…"; then "Insights started on … Figures appear after the next daily update." |
 | 4 | No stopwords | The explanation and example |
 | 5 | On, updates on D and D+2 that found no searches | The BR-23 message, naming the start date |
 *Success criterion: no tab is ever blank or broken.*
@@ -800,10 +802,56 @@ in flight at once.
       without `canManageRules`). **Mutation-checked:** the base default widened to both, the nav
       back on `manageRules` alone, the landing always Rules, and the layout unfiltered each fail a
       test. B5 #1 green on 8.2 + 8.4: 315 unit + 207 integration; #2 no output; #3 valid.
-- [ ] **4.2 Insights tab** - `src/controllers/InsightsController.php` (web), `src/templates/insights/_index.twig`,
+- [x] **4.2 Insights tab** - `src/controllers/InsightsController.php` (web), `src/templates/insights/_index.twig`,
       prefill handling in `RulesController::actionEdit` and `SynonymsController::actionEdit`, the
       queue-on-visit lock; craft5 view-only user
       Rules: BR-13, BR-18, BR-19, BR-21, BR-23 · Verify: B5 #1, TS-5, TS-6, TS-8, TN-5, TN-10
+      *As built (6 Nov 2026):* `InsightsController` extends `SectionController` with `kind()` =
+      `TAB_INSIGHTS` (the base's contract now says "or TAB_INSIGHTS"); `permissions()` opens `index`
+      to `SECTION_PERMISSIONS`, and the inherited delete / reorder / toggle answer 404 (403 first
+      for a viewer, since they keep `manageRules`). URL rule `typesense/<c>/insights`, which closes
+      4.1's landing gap. **Nothing on the page asks Typesense:** `tabVariables($c, false)` skips
+      the set state, so Insights has no banner (proved with an unreachable port). `?days=` not in
+      `Insights::PERIODS` is 7. **States** (`insightsState`, constants on the controller), in
+      order: `off` (collection's `insights` not true), `analytics-off` (names
+      `analytics.enabled`), then, with insights live: `waiting` (no update record), `started`
+      (updates on one day only: the starting point), `unrecorded` (updates on 2+ days and no
+      counts row ever, BR-23/TN-5 - never says analytics are off), `figures`. **§3 / TS-8 step 3
+      reworded (1.0.4):** the spec's one "started" text covered two states; before any update the
+      tab cannot name a start date, so it says "Figures appear after two daily updates…", and after
+      the starting point "Insights started on <day>. Figures appear after the next daily update."
+      New service methods: `Insights::history(handle)` ({first = min(day), days, searches}) and
+      `queueIfStale(handle, ?now)` - **BR-13's lock is `Cache::add()` on `Insights::lockKey()` for
+      `UpdateInsights::TTR`**, taken only when the latest update is older than `STALE_AFTER` (24
+      hours) or there is none; `off` / `analytics-off` never queue. **Tables** are plain
+      `table.data` (server-rendered, so every term is Twig-escaped), each with a caption, *Popular
+      searches* (Search, Searches, Change: "Up n%", "Down n%", "No change", "New") and *Searches
+      with no results* (Search, Searches, Status, and for `manageRules` Add synonym / Add rule as
+      links); each table's empty row names the period. **BR-19 status:** enabled synonym groups'
+      words and one-way root, enabled rules' query, compared trimmed and lower-cased; both can
+      show ("Has a synonym, Has a rule"). **Prefills:** `SectionController::prefill(name)` (query
+      string, text only, trimmed, cut to 255, else null); `rules/new?query=` → a new Exact rule,
+      `synonyms/new?word=` → a new group whose first word it is, with a blank second row to type
+      in. Nothing is saved; the save still lands on its own tab (journey 1 step 4 is a click back
+      to Insights). **TN-10 found a real defect:** Craft's editable table writes a text cell into
+      its textarea unescaped, so a visitor's `</textarea>…` would break out of the prefilled
+      synonym form (and an editor's own word always could, since 1.1) - fixed by
+      `SynonymsController::wordRows()` (each word `Template::raw(Html::encode())`), profile Traps.
+      **TS-7 step 1:** Craft draws no tab strip for one tab (`cp.twig:84`), so a viewer sees
+      Insights with no tabs at all; the test asserts no other tab and no Add button. **craft5:**
+      user `insights-viewer` (password `Insights-viewer-1`, `accessCp` + `viewInsights`, Pro), and
+      the two pending 1.2 migrations applied there. Test hooks: `data-ts-insights="<state>"`,
+      `data-ts-insights-table`, `data-ts-insights-row` (+ `data-change`, `data-ts-status`),
+      `data-ts-action="add-synonym|add-rule"`, `data-ts-period`, `data-ts-last-updated`,
+      `data-ts-queued`. 26 new strings. Tests: `RulesControllerTest` +6 (TS-5 through the page:
+      7/30/90, change up/down/New, ties, bad periods, empty tables, no Typesense call; TS-6 +
+      BR-19 incl. a switched-off group and capitals; TS-7 steps 1 + 3 and the 404/403 row
+      actions; TS-8 steps 1-3 + 5 / TN-5; BR-13 / TN-16 lock incl. a 25-hour-old and an
+      hour-old update; TN-10 in both tables and both forms), insights joined `screens()` (403
+      for no permission) and the route test; `dispatch()` takes query params. **Mutation-checked:**
+      no lock fails TN-16; no permission override fails 4 tests; reading the state fails the
+      no-Typesense test; TN-10 failed on the unencoded table before the fix. B5 #1 green on 8.2 +
+      8.4: 315 unit + 213 integration; #2 no output; #3 valid.
 - [ ] **5.1 Release** - README (stopwords, presets, insights, the daily command, privacy note),
       CHANGELOG `1.2.0`, translations, `docs/store-listing.md`, craft5 browser pass (B5 #4)
       Rules: BR-7, BR-22 · Verify: B5 #1-#4
@@ -939,6 +987,7 @@ docker compose run --rm php composer validate --strict --no-plugins
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-11-06 | 1.0.4 | Task 4.2: §3 and TS-8 step 3 split "no figures yet" into before any update ("after two daily updates") and after the starting point ("after the next daily update"), since before an update there is no start date to name | Claude |
 | 2026-11-05 | 1.0.3 | Task 3.2: §4 gains `typesensesync_insightsupdates` (an update that finds nothing leaves no counts, yet BR-13, BR-14 and BR-23 need to know it ran); BR-7 and TN-18 say three tables | Claude |
 | 2026-11-05 | 1.0.2 | Task 1.5 probe: 30.0 reads a stopwords set back split, stripped of punctuation and folded to ASCII, so TS-9 step 4's phrase arrives as two words; step 4 reworded, stopwords compared as Typesense folds them (BR-4) | Claude |
 | 2026-11-05 | 1.0.1 | Task 1.2 probes: BR-1 an empty stopwords set is pushed as one placeholder word (30.0 refuses an empty list, and a missing set fails every search); B3 guardrail added | Claude |

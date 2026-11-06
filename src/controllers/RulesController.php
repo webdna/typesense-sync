@@ -114,7 +114,13 @@ class RulesController extends SectionController
         $collection = $this->requireCollection($collection);
 
         if ($rule === null) {
-            $rule = $ruleId !== null ? $this->requireRow($ruleId) : new Rule(['collection' => $collection]);
+            // Add rule on Insights opens a new rule for the search that found nothing, match
+            // Exact (BR-19); nothing is saved until the editor saves.
+            $rule = $ruleId !== null ? $this->requireRow($ruleId) : new Rule([
+                'collection' => $collection,
+                'query' => $this->prefill('query') ?? '',
+                'matchType' => Rule::MATCH_EXACT,
+            ]);
         }
 
         return $this->renderTemplate('typesense-sync/rules/_edit.twig', [

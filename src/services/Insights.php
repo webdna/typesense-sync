@@ -15,6 +15,7 @@ use Throwable;
 use Typesense\Client as TypesenseClient;
 use Typesense\Exceptions\ObjectNotFound;
 use webdna\typesensesync\errors\SyncException;
+use webdna\typesensesync\jobs\UpdateInsights;
 use webdna\typesensesync\models\AnalyticsRule;
 use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\records\InsightsUpdateRecord;
@@ -53,6 +54,11 @@ class Insights extends Component
      * Searches listed per table (BR-18).
      */
     public const LIST_LIMIT = 50;
+
+    /**
+     * How old the latest update may be before opening Insights queues another (BR-13).
+     */
+    public const STALE_AFTER = '24 hours';
 
     /**
      * Rows read from a list per request: Typesense's largest page.
@@ -206,6 +212,63 @@ class Insights extends Component
             ->max('[[dateUpdated]]');
 
         return $value ? (DateTimeHelper::toDateTime($value) ?: null) : null;
+    }
+
+    /**
+     * What a collection's updates so far add up to, for the Insights tab's empty states (BR-23):
+     * the first day an update ran (null before any), on how many days one ran, and whether any
+     * has ever found a search. Read from Craft, never Typesense.
+     *
+     * @return array{first: string|null, days: int, searches: bool}
+     */
+    public function history(string $handle): array
+    {
+        $updates = (new Query())
+            ->select(['first' => 'MIN([[day]])', 'days' => 'COUNT(*)'])
+            ->from(InsightsUpdateRecord::TABLE)
+            ->where(['collection' => $handle])
+            ->one();
+
+        return [
+            'first' => is_array($updates) && $updates['first'] !== null ? (string)$updates['first'] : null,
+            'days' => is_array($updates) ? (int)$updates['days'] : 0,
+            'searches' => (new Query())->from(SearchCountRecord::TABLE)->where(['collection' => $handle])->exists(),
+        ];
+    }
+
+    /**
+     * Queue one update of the collection when its latest is older than a day, or it has never
+     * had one (BR-13). Opening Insights calls this; the page renders from Craft either way. Only
+     * one job is queued per collection however often the page is opened: a cache lock held for
+     * the job's TTR, by which time the job has run or is retrying on its own.
+     *
+     * @param DateTimeInterface|null $now A test hook; now when null.
+     * @return bool Whether this call queued a job.
+     */
+    public function queueIfStale(string $handle, ?DateTimeInterface $now = null): bool
+    {
+        $now = $now === null ? new DateTimeImmutable('now') : DateTimeImmutable::createFromInterface($now);
+        $last = $this->lastUpdated($handle);
+
+        if ($last !== null && $last > $now->modify('-' . self::STALE_AFTER)) {
+            return false;
+        }
+
+        if (!Craft::$app->getCache()->add(self::lockKey($handle), true, UpdateInsights::TTR)) {
+            return false;
+        }
+
+        Craft::$app->getQueue()->push(new UpdateInsights(['collection' => $handle]));
+
+        return true;
+    }
+
+    /**
+     * The cache key of the lock that keeps opening Insights from queueing a second update.
+     */
+    public static function lockKey(string $handle): string
+    {
+        return TypesenseSync::HANDLE . ':insights-update:' . $handle;
     }
 
     /**

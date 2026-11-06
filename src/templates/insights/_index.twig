@@ -1,0 +1,142 @@
+{#
+  A collection's Insights tab (BR-18, BR-19, BR-23): the period select, *Popular searches* (Search,
+  Searches, Change) and *Searches with no results* (Search, Searches, Status and, for someone who
+  manages rules, Add synonym and Add rule), and when figures were last updated. Built by
+  InsightsController::actionIndex(); everything is read from Craft.
+
+  `insightsState` says what shows in place of figures: off (insights not switched on),
+  analytics-off, waiting (no update yet), started (only the starting point), unrecorded (BR-23).
+
+  Every search term is a visitor's own text: printed with Twig's escaping, never `raw` (BR-21).
+
+  Test hooks: data-ts-insights="<state>" on the tab, data-ts-period on the select,
+  data-ts-insights-table="popular|nohits", data-ts-insights-row on each row (with data-change on a
+  popular row and data-ts-status on a no-results one), data-ts-action="add-synonym|add-rule",
+  data-ts-queued when opening it queued an update.
+#}
+{% extends 'typesense-sync/_section/layout.twig' %}
+{% import '_includes/forms' as forms %}
+
+{% block tab %}
+  <div data-ts-insights="{{ insightsState }}">
+    {% if insightsState == 'off' %}
+      <div class="py-xl" data-ts-empty="insights">
+        <p>{{ 'Insights are off for this collection. They show what visitors search for and which searches find nothing.'|t('typesense-sync') }}</p>
+        <p>{{ 'A developer turns them on with `insights` on the collection in `config/typesense-sync.php`.'|t('typesense-sync')|md(inlineOnly=true) }}</p>
+      </div>
+    {% elseif insightsState == 'analytics-off' %}
+      <div class="py-xl" data-ts-empty="insights">
+        <p>{{ 'Insights are on for this collection, but analytics are switched off, so no searches are recorded. A developer switches them on with `analytics.enabled` in `config/typesense-sync.php`.'|t('typesense-sync')|md(inlineOnly=true) }}</p>
+      </div>
+    {% else %}
+      {% if insightsState == 'waiting' %}
+        <div class="py-xl" data-ts-empty="insights">
+          <p>{{ 'Insights are on. Figures appear after two daily updates: the first only takes a starting point.'|t('typesense-sync') }}</p>
+        </div>
+      {% elseif insightsState == 'started' %}
+        <div class="py-xl" data-ts-empty="insights">
+          <p>{{ 'Insights started on {date}. Figures appear after the next daily update.'|t('typesense-sync', {date: first|date('medium', 'UTC')}) }}</p>
+        </div>
+      {% elseif insightsState == 'unrecorded' %}
+        <div class="py-xl" data-ts-empty="insights">
+          <p class="warning with-icon">{{ 'No searches have been recorded since {date}. The Typesense server may not have search analytics switched on.'|t('typesense-sync', {date: first|date('medium', 'UTC')}) }}</p>
+        </div>
+      {% else %}
+        <form method="get" accept-charset="UTF-8" data-ts-period>
+          {{ forms.selectField({
+            label: 'Period'|t('typesense-sync'),
+            id: 'ts-period',
+            name: 'days',
+            value: days,
+            options: periods|map(period => {
+              label: 'Last {days} days'|t('typesense-sync', {days: period}),
+              value: period,
+            }),
+          }) }}
+          <noscript><button type="submit" class="btn">{{ 'Show'|t('typesense-sync') }}</button></noscript>
+        </form>
+        {% js %}
+          document.getElementById('ts-period').addEventListener('change', (event) => event.target.form.submit());
+        {% endjs %}
+
+        <table class="data fullwidth" data-ts-insights-table="popular">
+          <caption class="ts-caption">{{ 'Popular searches'|t('typesense-sync') }}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{{ 'Search'|t('typesense-sync') }}</th>
+              <th scope="col" class="thin">{{ 'Searches'|t('typesense-sync') }}</th>
+              <th scope="col" class="thin">{{ 'Change'|t('typesense-sync') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in popular %}
+              <tr data-ts-insights-row data-change="{{ row.change ?? 'new' }}">
+                <th scope="row">{{ row.query }}</th>
+                <td>{{ row.searches|number }}</td>
+                <td>
+                  {%- if row.change is null -%}
+                    {{ 'New'|t('typesense-sync') }}
+                  {%- elseif row.change > 0 -%}
+                    {{ 'Up {percent}%'|t('typesense-sync', {percent: row.change}) }}
+                  {%- elseif row.change < 0 -%}
+                    {{ 'Down {percent}%'|t('typesense-sync', {percent: -row.change}) }}
+                  {%- else -%}
+                    {{ 'No change'|t('typesense-sync') }}
+                  {%- endif -%}
+                </td>
+              </tr>
+            {% else %}
+              <tr><td colspan="3" class="light">{{ 'No searches in the last {days} days.'|t('typesense-sync', {days: days}) }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+
+        <table class="data fullwidth" data-ts-insights-table="nohits">
+          <caption class="ts-caption">{{ 'Searches with no results'|t('typesense-sync') }}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{{ 'Search'|t('typesense-sync') }}</th>
+              <th scope="col" class="thin">{{ 'Searches'|t('typesense-sync') }}</th>
+              <th scope="col" class="thin">{{ 'Status'|t('typesense-sync') }}</th>
+              {% if canManageRules %}
+                <th scope="col" class="thin"><span class="visually-hidden">{{ 'Fix'|t('typesense-sync') }}</span></th>
+              {% endif %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in nohits %}
+              <tr data-ts-insights-row data-ts-status="{{ [row.hasSynonym ? 'synonym', row.hasRule ? 'rule']|filter|join(' ') }}">
+                <th scope="row">{{ row.query }}</th>
+                <td>{{ row.searches|number }}</td>
+                <td class="nowrap">
+                  {{- [
+                    row.hasSynonym ? 'Has a synonym'|t('typesense-sync'),
+                    row.hasRule ? 'Has a rule'|t('typesense-sync'),
+                  ]|filter|join(', ') -}}
+                </td>
+                {% if canManageRules %}
+                  <td class="nowrap">
+                    <a href="{{ row.addSynonymUrl }}" class="btn small" data-ts-action="add-synonym">{{ 'Add synonym'|t('typesense-sync') }}</a>
+                    <a href="{{ row.addRuleUrl }}" class="btn small" data-ts-action="add-rule">{{ 'Add rule'|t('typesense-sync') }}</a>
+                  </td>
+                {% endif %}
+              </tr>
+            {% else %}
+              <tr><td colspan="{{ canManageRules ? 4 : 3 }}" class="light">{{ 'No searches without results in the last {days} days.'|t('typesense-sync', {days: days}) }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% css %}
+          .ts-caption { caption-side: top; text-align: start; font-weight: bold; padding-block: var(--l) var(--s); }
+        {% endcss %}
+      {% endif %}
+
+      {% if lastUpdated %}
+        <p class="light" data-ts-last-updated>{{ 'Figures last updated {date}. They are updated once a day.'|t('typesense-sync', {date: lastUpdated|datetime('short')}) }}</p>
+      {% endif %}
+      {% if queued %}
+        <p class="light" data-ts-queued>{{ 'An update has been queued. Reload the page once it has run.'|t('typesense-sync') }}</p>
+      {% endif %}
+    {% endif %}
+  </div>
+{% endblock %}
