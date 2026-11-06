@@ -50,7 +50,8 @@ abstract class SectionController extends Controller
     protected array|int|bool $allowAnonymous = self::ALLOW_ANONYMOUS_NEVER;
 
     /**
-     * One of `Rules::KINDS`, or `TAB_INSIGHTS`: the tab this controller's screens sit under.
+     * One of `Rules::KINDS`, or `TAB_INSIGHTS`: the tab this controller's screens sit under; the
+     * Stopwords screen, which belongs to no collection, says `stopwords`.
      */
     abstract protected function kind(): string;
 

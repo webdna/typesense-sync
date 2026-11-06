@@ -258,15 +258,18 @@ class Stopwords extends Component
      * every search; anything refused saves nothing. Collections not given keep their pick. A pick
      * takes effect on the next key signed; nothing is pushed.
      *
+     * Without `$checkSets` the sets are not asked for: the Stopwords screen saves picks so while the
+     * server cannot be reached, since picks are Craft's, and says they went unchecked (TS-3 step 3).
+     * A pick naming a missing set is then reported as missing (BR-5).
+     *
      * @param array<string, string|null> $picks By collection handle.
      * @throws InvalidArgumentException when a collection is undeclared or a set is not on the server.
      * @throws SyncException when the server cannot be asked whether the sets exist.
      */
-    public function savePicks(array $picks): void
+    public function savePicks(array $picks, bool $checkSets = true): void
     {
         $collections = $this->settings()->getCollectionConfigs();
         $wanted = array_filter(array_map(static fn($set) => trim((string)$set), $picks), static fn(string $set) => $set !== '');
-        $sets = $wanted !== [] ? $this->getSets() : [];
 
         foreach ($picks as $collection => $set) {
             if (!isset($collections[$collection])) {
@@ -274,7 +277,9 @@ class Stopwords extends Component
             }
         }
 
-        foreach ($wanted as $set) {
+        $sets = $wanted !== [] && $checkSets ? $this->getSets() : [];
+
+        foreach ($checkSets ? $wanted : [] as $set) {
             if (!isset($sets[$set])) {
                 throw new InvalidArgumentException(Craft::t('typesense-sync', 'There is no stopword set named {name} on the server.', ['name' => $set]));
             }

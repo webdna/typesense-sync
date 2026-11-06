@@ -1,0 +1,112 @@
+{#
+  The Stopwords screen (insights spec 1.1): the shared-server notice (BR-1); *Sets*, every stopword set
+  on the Typesense server in Craft's admin table, with New set and delete (refused for a set a collection
+  here picks, BR-5); *Collections*, one select per declared collection, None or any set (BR-3). A pick
+  whose set is gone is offered as itself, marked missing, so saving other picks never changes it. When
+  the server cannot be asked, the notice stands in place of both (TS-3 step 2).
+
+  Test hooks: data-ts-notice="shared", data-ts-unreachable, data-ts-empty="stopwords",
+  data-ts-stopword-sets on the table, data-ts-form="picks", data-ts-pick="<handle>" with
+  data-ts-pick-state="none|set|missing" on each row.
+#}
+{% extends '_layouts/cp' %}
+{% import '_includes/forms.twig' as forms %}
+
+{% set title = 'Stopwords'|t('typesense-sync') %}
+{% set docTitle = title ~ ' - ' ~ 'Typesense'|t('typesense-sync') %}
+{% set selectedSubnavItem = 'stopwords' %}
+{% set crumbs = [{label: 'Typesense'|t('typesense-sync'), url: cpUrl(sectionUri)}] %}
+{% set unreachable = unreachable ?? false %}
+{% set newUrl = cpUrl(stopwordsUri ~ '/new') %}
+
+{% block actionButton %}
+  {% if not unreachable %}
+    <a href="{{ newUrl }}" class="btn submit add icon">{{ 'New set'|t('typesense-sync') }}</a>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+  <p class="notice with-icon" data-ts-notice="shared">{{ 'Stopword sets live on the Typesense server, not in this site. Every site and environment using this server shares them, so a change here is live for all of them at once.'|t('typesense-sync') }}</p>
+
+  {% if unreachable %}
+    <p class="error with-icon" data-ts-unreachable>{{ 'Typesense could not be reached, so the stopword sets cannot be shown. Try again once it is back.'|t('typesense-sync') }}</p>
+  {% else %}
+    <h2>{{ 'Sets'|t('typesense-sync') }}</h2>
+
+    {% if tableData is empty %}
+      <div data-ts-empty="stopwords">
+        <p>{{ 'A stopword is a word search ignores. With *the* as a stopword, a search for “the garden room” finds the same as “garden room”. Stopwords are kept in named sets, and each collection uses one set or none.'|t('typesense-sync')|md(inlineOnly=true) }}</p>
+        <p>{{ 'Enter one word per entry: search can only ignore single words, so a phrase is refused.'|t('typesense-sync') }}</p>
+        <p>{{ 'The plugin adds {name}, 54 common English words, the next time `collections/apply` or `setup` runs.'|t('typesense-sync', {name: commonEn})|md(inlineOnly=true) }}</p>
+        <p><a href="{{ newUrl }}" class="btn add icon">{{ 'New set'|t('typesense-sync') }}</a></p>
+      </div>
+    {% else %}
+      <div id="ts-stopword-sets" data-ts-stopword-sets></div>
+
+      {% do view.registerAssetBundle('craft\\web\\assets\\admintable\\AdminTableAsset') %}
+      {% js %}
+        new Craft.VueAdminTable({
+          container: '#ts-stopword-sets',
+          tableData: {{ tableData|json_encode|raw }},
+          columns: [
+            {name: '__slot:title', title: {{ 'Name'|t('typesense-sync')|json_encode|raw }}},
+            // The table renders a column as HTML; a locale and a name come from the server.
+            {name: 'locale', title: {{ 'Locale'|t('typesense-sync')|json_encode|raw }}, callback: (value) => Craft.escapeHtml(value)},
+            {name: 'words', title: {{ 'Words'|t('typesense-sync')|json_encode|raw }}},
+            {name: 'usedBy', title: {{ 'Used by'|t('typesense-sync')|json_encode|raw }}, callback: (value) => Craft.escapeHtml(value)},
+          ],
+          deleteAction: 'typesense-sync/stopwords/delete',
+          deleteConfirmationMessage: {{ 'Delete the stopword set {name}? It is deleted from the Typesense server, for every site and environment using it, and any that picks it will find nothing until it picks another.'|t('typesense-sync')|json_encode|raw }},
+          deleteSuccessMessage: {{ 'Stopword set {name} deleted.'|t('typesense-sync')|json_encode|raw }},
+        });
+      {% endjs %}
+    {% endif %}
+
+    {% if collections is not empty %}
+      <hr>
+      <h2>{{ 'Collections'|t('typesense-sync') }}</h2>
+      <p class="light">{{ 'Search on a collection ignores the words of the set picked for it, and ignores no words while it has none. A pick takes effect on the next search.'|t('typesense-sync') }}</p>
+
+      <form method="post" accept-charset="UTF-8" data-ts-form="picks">
+        {{ actionInput('typesense-sync/stopwords/save-picks') }}
+        {{ csrfInput() }}
+
+        <table class="data fullwidth">
+          <thead>
+            <tr>
+              <th scope="col">{{ 'Collection'|t('typesense-sync') }}</th>
+              <th scope="col">{{ 'Stopword set'|t('typesense-sync') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for handle in collections %}
+              {% set state = states[handle] ?? {state: 'none', set: null, message: null} %}
+              {% set options = [{label: 'None'|t('typesense-sync'), value: ''}]|merge(setOptions|map(name => {label: name, value: name})) %}
+              {% if state.state == 'missing' %}
+                {% set options = options|merge([{label: state.set ~ ' (' ~ 'missing'|t('typesense-sync') ~ ')', value: state.set}]) %}
+              {% endif %}
+              <tr data-ts-pick="{{ handle }}" data-ts-pick-state="{{ state.state }}">
+                <th scope="row"><label for="ts-pick-{{ loop.index }}">{{ handle }}</label></th>
+                <td>
+                  {{ forms.select({
+                    id: 'ts-pick-' ~ loop.index,
+                    name: 'picks[' ~ handle ~ ']',
+                    options: options,
+                    value: state.set ?? '',
+                  }) }}
+                  {% if state.state == 'missing' %}
+                    <p class="error">{{ 'The stopword set {set} is {message}.'|t('typesense-sync', {set: state.set, message: state.message}) }}</p>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+
+        <div class="buttons">
+          <button type="submit" class="btn submit">{{ 'Save picks'|t('typesense-sync') }}</button>
+        </div>
+      </form>
+    {% endif %}
+  {% endif %}
+{% endblock %}

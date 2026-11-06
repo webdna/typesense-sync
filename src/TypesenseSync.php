@@ -177,6 +177,13 @@ class TypesenseSync extends Plugin
 
         Event::on(UrlManager::class, UrlManager::EVENT_REGISTER_CP_URL_RULES, function(RegisterUrlRulesEvent $event): void {
             $base = self::SECTION_URI . '/<collection:[^\/]+>';
+            $stopwords = self::SECTION_URI . '/stopwords';
+
+            // Before the collection rule, which would otherwise take `stopwords` as a handle
+            // (insights BR-26). A set's name is the server's, so any segment is one.
+            $event->rules[$stopwords] = 'typesense-sync/stopwords/index';
+            $event->rules["$stopwords/new"] = 'typesense-sync/stopwords/edit';
+            $event->rules["$stopwords/edit/<name:[^\/]+>"] = 'typesense-sync/stopwords/edit';
 
             $event->rules[self::SECTION_URI] = 'typesense-sync/rules/collections';
             $event->rules[$base] = 'typesense-sync/rules/collection';
@@ -194,9 +201,11 @@ class TypesenseSync extends Plugin
 
     /**
      * The section's nav item, or null for someone holding neither permission (BR-13, BR-20) or
-     * while the connection is not configured (BR-19).
+     * while the connection is not configured (BR-19). Someone who manages rules also gets the
+     * *Collections* / *Stopwords* subnav; a viewer, who may not open Stopwords, gets none (insights
+     * BR-20).
      *
-     * @return array{label: string, url: string, icon: string}|null
+     * @return array{label: string, url: string, icon: string, subnav?: array<string, array{label: string, url: string}>}|null
      */
     public function sectionNavItem(): ?array
     {
@@ -206,11 +215,20 @@ class TypesenseSync extends Plugin
             return null;
         }
 
-        return [
+        $item = [
             'label' => Craft::t('typesense-sync', 'Typesense'),
             'url' => self::SECTION_URI,
             'icon' => 'magnifying-glass',
         ];
+
+        if ($user->checkPermission(self::PERMISSION_RULES)) {
+            $item['subnav'] = [
+                'collections' => ['label' => Craft::t('typesense-sync', 'Collections'), 'url' => self::SECTION_URI],
+                'stopwords' => ['label' => Craft::t('typesense-sync', 'Stopwords'), 'url' => self::SECTION_URI . '/stopwords'],
+            ];
+        }
+
+        return $item;
     }
 
     /**

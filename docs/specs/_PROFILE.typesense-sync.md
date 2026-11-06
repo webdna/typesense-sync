@@ -166,7 +166,8 @@ docker compose run --rm php composer validate --strict --no-plugins
   `collections/apply` — nothing else makes the set for an existing collection. The README's deploy
   step (BR-24) must say so.
 - **A stopwords set reads back changed** (30.0): `GET /stopwords/<name>` wraps it as
-  `{"stopwords": {"id", "stopwords": [...]}}`, the words lower case, each once, in no stable order,
+  `{"stopwords": {"id", "stopwords": [...]}}`, the words lower case, each once, in no stable order
+  (so the Stopwords form lists them alphabetically, and a test compares them canonicalised),
   and a phrase split into its words. **It is folded too** (probed 5 Nov 2026): punctuation
   stripped (`don't` → `dont`, `care-home` → `carehome`, `x.y` → `xy`), compatibility forms and
   Latin letters made ASCII (`café` → `cafe`, `straße` → `strasse`, `æble` → `aeble`, `ø` → `o`,
@@ -296,6 +297,14 @@ docker compose run --rm php composer validate --strict --no-plugins
   textarea gets it encoded (`SynonymsController::wordRows()`). Plain `|e` double-escapes the preview.
 - **Craft draws no tab strip for a single tab.** A page whose user may see only one tab shows
   none; assert on the page's content, not on the tab link.
+- **`cpUrl()` writes the path two ways** (insights task 1.9, 6 Nov 2026): with
+  `omitScriptNameInUrls` it appends the path raw, otherwise it puts it in `?p=` and query-encodes
+  it. A path segment from outside (a stopword set's name) must be `rawurlencode()`d in the first
+  case and left alone in the second, or `%20` arrives as `%2520`
+  (`StopwordsController::editUrl()`). A `?` in it cannot survive `?p=` at all. In a test, a
+  `new Request(['pathInfo' => …])` skips Yii's path decoding, so give it the decoded path.
+- **`{% js %}` is not in a template's rendered string**: an admin table's `tableData` is checked in
+  the response's template variables, not the HTML.
 
 ## 6. Working conventions
 

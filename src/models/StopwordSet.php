@@ -127,6 +127,19 @@ class StopwordSet extends Model
         return in_array(strtolower(trim($locale)), ['', 'en'], true);
     }
 
+    /**
+     * The set as a failed save's JSON gives it back: never the injected name check.
+     *
+     * @return array<int|string, string|callable>
+     */
+    public function fields(): array
+    {
+        $fields = parent::fields();
+        unset($fields['nameTaken']);
+
+        return $fields;
+    }
+
     public function attributeLabels(): array
     {
         return [
@@ -145,8 +158,10 @@ class StopwordSet extends Model
             [['name', 'locale'], 'trim'],
             [['words'], 'filter', 'filter' => fn(mixed $words): array => self::normaliseWords($words, $this->locale)],
             [['name'], 'required'],
-            [['name'], 'string', 'max' => self::MAX_NAME_LENGTH],
-            [['name'], 'match', 'pattern' => self::NAME_PATTERN, 'message' => Craft::t('typesense-sync', 'A set’s name can use only letters, numbers, underscores and hyphens.')],
+            // Only a new name is BR-2's to judge: an existing set keeps the name the server holds,
+            // which a set made outside the plugin may have chosen otherwise, and stays editable.
+            [['name'], 'string', 'max' => self::MAX_NAME_LENGTH, 'when' => fn() => $this->isNew],
+            [['name'], 'match', 'pattern' => self::NAME_PATTERN, 'when' => fn() => $this->isNew, 'message' => Craft::t('typesense-sync', 'A set’s name can use only letters, numbers, underscores and hyphens.')],
             [['name'], 'validateNameFree'],
             [['locale'], 'string', 'max' => self::MAX_LOCALE_LENGTH],
             [['words'], 'validateWords', 'skipOnEmpty' => false],

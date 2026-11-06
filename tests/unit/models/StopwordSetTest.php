@@ -91,6 +91,19 @@ class StopwordSetTest extends Unit
             $this->assertFalse($set->validate(), 'refused: ' . $name);
             $this->assertNotEmpty($set->getErrors('name'), $name);
         }
+
+        // An existing set keeps the server's name, which one made elsewhere may have chosen otherwise
+        // (insights 1.9: such a set stays editable).
+        foreach (['care words', 'care.words', str_repeat('n', 65)] as $name) {
+            $this->assertTrue($this->set(['name' => $name, 'isNew' => false])->validate(), 'an edit: ' . $name);
+        }
+
+        $this->assertFalse($this->set(['name' => '', 'isNew' => false])->validate(), 'a name is still required');
+    }
+
+    public function testTheInjectedNameCheckIsNeverInTheArray(): void
+    {
+        $this->assertArrayNotHasKey('nameTaken', $this->set(['nameTaken' => fn() => false])->toArray());
     }
 
     public function testALocaleIsOptionalAndAtMost16Characters(): void

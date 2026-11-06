@@ -30,6 +30,7 @@
   insights: {label: 'Insights'|t('typesense-sync'), url: tabUrls.insights},
 }) %}
 {% set selectedTab = kind %}
+{% set selectedSubnavItem = 'collections' %}
 
 {% block contextMenu %}
   {% if collections|length > 1 %}

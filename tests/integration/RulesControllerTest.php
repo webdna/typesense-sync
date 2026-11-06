@@ -266,7 +266,8 @@ class RulesControllerTest extends Unit
         $group = $this->savedGroup(['care home', 'nursing home']);
         $user = $this->user(['accessCp', TypesenseSync::PERMISSION_RULES]);
 
-        $this->assertSame(['label' => 'Typesense', 'url' => 'typesense', 'icon' => 'magnifying-glass'], $this->navItem($user));
+        $this->assertSame(['label' => 'Typesense', 'url' => 'typesense', 'icon' => 'magnifying-glass'], array_diff_key((array)$this->navItem($user), ['subnav' => true]));
+        $this->assertSame(['collections', 'stopwords'], array_keys($this->navItem($user)['subnav'] ?? []), 'Collections / Stopwords (insights 1.9)');
 
         foreach ($this->screens($rule, $group) as [$route, $params]) {
             $response = $this->dispatch($route, $params, $user, ['method' => 'GET']);

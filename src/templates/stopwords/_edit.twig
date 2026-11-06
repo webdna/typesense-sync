@@ -1,0 +1,80 @@
+{#
+  New stopword set, or edit one (insights spec 1.1, BR-1, BR-2): the name (a new set only; a set's name
+  cannot be changed), the locale, and the words one per line with the "n of 1000" line. A refused or
+  failed save comes back with what was typed (`wordsText`) and every reason on its field. Saving writes
+  the set to the server at once; nothing is kept in Craft.
+
+  The words are printed into the textarea by Twig, escaped, so a word cannot close it (BR-21, TN-10).
+
+  Test hooks: data-ts-form="stopword-set", data-ts-word-count, data-ts-used-by.
+#}
+{% extends '_layouts/cp' %}
+{% import '_includes/forms.twig' as forms %}
+
+{% set fullPageForm = true %}
+{% set selectedSubnavItem = 'stopwords' %}
+{% set crumbs = [
+  {label: 'Typesense'|t('typesense-sync'), url: cpUrl(sectionUri)},
+  {label: 'Stopwords'|t('typesense-sync'), url: cpUrl(stopwordsUri)},
+] %}
+{% set title = set.isNew ? 'New stopword set'|t('typesense-sync') : set.name %}
+{% set docTitle = title ~ ' - ' ~ 'Stopwords'|t('typesense-sync') ~ ' - ' ~ 'Typesense'|t('typesense-sync') %}
+{% set formActions = not set.isNew ? [{
+  label: 'Delete set'|t('typesense-sync'),
+  action: 'typesense-sync/stopwords/delete',
+  params: {name: set.name},
+  redirect: stopwordsUri|hash,
+  confirm: deleteConfirm,
+  destructive: true,
+}] : null %}
+
+{% block content %}
+  <div data-ts-form="stopword-set">
+    {{ actionInput('typesense-sync/stopwords/save') }}
+
+    {% if set.isNew %}
+      {{ forms.textField({
+        label: 'Name'|t('typesense-sync'),
+        instructions: 'Letters, numbers, underscores and hyphens, such as care_words. A set’s name cannot be changed later.'|t('typesense-sync'),
+        id: 'name',
+        name: 'name',
+        value: set.name,
+        maxlength: 64,
+        required: true,
+        autofocus: true,
+        errors: set.getErrors('name'),
+      }) }}
+    {% else %}
+      {{ hiddenInput('existing', set.name) }}
+    {% endif %}
+
+    {{ forms.textField({
+      label: 'Locale'|t('typesense-sync'),
+      instructions: 'The language the words are in, as Typesense takes it, such as en. With no locale or en, Typesense keeps words as plain letters, so café is kept as cafe.'|t('typesense-sync'),
+      id: 'locale',
+      name: 'locale',
+      value: set.locale,
+      maxlength: 16,
+      class: 'code',
+      size: 10,
+      errors: set.getErrors('locale'),
+    }) }}
+
+    {{ forms.textareaField({
+      label: 'Words'|t('typesense-sync'),
+      instructions: 'One word per line: search can only ignore single words, so a phrase is refused. Blank lines and repeats are dropped, and words are kept lower case. A search made only of stopwords finds nothing.'|t('typesense-sync'),
+      id: 'words',
+      name: 'words',
+      value: wordsText,
+      rows: 14,
+      required: true,
+      errors: set.getErrors('words'),
+    }) }}
+
+    <p class="light" data-ts-word-count>{{ '{count} of {max} words.'|t('typesense-sync', {count: wordCount, max: maxWords}) }}</p>
+
+    {% if usedBy is not empty %}
+      <p data-ts-used-by>{{ 'Used by {collections}. It cannot be deleted until they pick another set.'|t('typesense-sync', {collections: usedBy|join(', ')}) }}</p>
+    {% endif %}
+  </div>
+{% endblock %}

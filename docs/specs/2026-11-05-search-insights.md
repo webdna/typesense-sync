@@ -1140,7 +1140,7 @@ removed by 1.6-1.10. Build 1R in order: 1.6 storage, 1.7 the service, 1.8 the ke
       test and TS-1; embedding `''` for none fails TS-1 and every other integration search ("Could
       not find the stopword set named ``") plus 2 unit tests. B5 #1 green on 8.2 + 8.4: 317 unit +
       213 integration; #2 no output; #3 valid.
-- [ ] **1.9 The Stopwords screen** - `src/controllers/StopwordsController.php` rewritten as a section
+- [x] **1.9 The Stopwords screen** - `src/controllers/StopwordsController.php` rewritten as a section
       screen with no collection (index, edit, save, delete, save-picks; `manageRules` on every
       action), `src/templates/stopwords/_index.twig` (notice, Sets, Collections) and new
       `stopwords/_edit.twig`; URL rules in `TypesenseSync.php` registered before the collection rule
@@ -1150,6 +1150,50 @@ removed by 1.6-1.10. Build 1R in order: 1.6 storage, 1.7 the service, 1.8 the ke
       craft5: delete the three `<alias>_stopwords` sets the superseded build pushed, run the migration
       Rules: BR-1, BR-2, BR-5, BR-20, BR-21, BR-26 · Verify: B5 #1, TS-2, TS-3, TS-7, TS-8 step 4,
       TS-11 steps 2-3, TN-15, TN-22, TN-24
+      *As built (6 Nov 2026):* **`StopwordsController`** (new file; 1.7 had deleted the old one) extends
+      `SectionController` for its CP / permission / POST checks (`manageRules` on every action, the
+      default), kind `stopwords`; the inherited `reorder` / `toggle` answer 404. `index` reads the
+      server once (`getSets()`, then `states($sets)`), and on a `SyncException` renders the same
+      template with `unreachable` (TS-3 step 2). `edit` (new, or `<name>`; 404 for a name the server
+      lacks) takes back a refused save's `set` and `wordsText` route params. **`save`** splits the
+      textarea with `StopwordSet::normaliseWords($text, $locale)` (the 1.7 trap), `existing` = an
+      edit's name (hidden; the name field shows only for a new set); a refusal or failure comes back
+      with what was typed, the flash saying "Typesense could not be reached. Nothing was saved." or,
+      for a `RequestMalformed` / `ObjectUnprocessable`, "Typesense refused the set…"; success
+      redirects to the screen. `delete` takes the admin table's `id` or the form's `name`; a picked
+      set's refusal is the service's message naming the collections. **`save-picks` saves only the
+      picks that changed**, so a pick whose set has gone missing, offered in its select as
+      "<set> (missing)" with BR-5's line beneath, survives a save of the others; while the server
+      cannot be reached the picks are saved unchecked and the flash says so (TS-3 step 3) -
+      `Stopwords::savePicks()` gained `$checkSets = true` for it. **URL rules** `typesense/stopwords`,
+      `/new` and `/edit/<name:[^\/]+>` go first in the CP rules (BR-26; the per-collection rule went in
+      1.7); `editUrl()` encodes the name only where Craft writes the path as a path (profile Traps).
+      **Subnav** *Collections* / *Stopwords* only for `manageRules` (a viewer's nav item has none,
+      BR-20); `_section/layout.twig` and `index.twig` select *Collections*. (The tab and the
+      collections column were 1.7's.) **Templates:** `stopwords/_index.twig` (the shared-server
+      notice; *Sets* h2 + admin table Name / Locale / Words (count) / Used by, delete confirmation
+      warning other sites (BR-5); the empty state with the example, one word per entry and the
+      `common_en` line; *Collections* h2 + help line + one select per declared collection + Save
+      picks), `stopwords/_edit.twig` (full-page form; Name for a new set, Locale, Words textarea with
+      TN-1's help, "n of 1000 words.", *Used by…*, Delete set). The textarea is Twig-escaped, which
+      is all TN-10 needs here (4.2's fix was for Craft's editable table, not a plain textarea).
+      **Two departures from the letter of BR-2, both readings of it:** a set's name is judged by
+      BR-2's characters and length only when new (`'when' => isNew`), since an existing name is the
+      server's and an outside set may have chosen otherwise, and must stay editable (TN-24); and the
+      form lists words **alphabetically**, since the server reads them back in no stable order
+      (profile Traps). `StopwordSet::fields()` leaves out the `nameTaken` Closure (a JSON failure
+      returns the model). 27 new strings. Tests: new integration `StopwordsControllerTest` (13:
+      BR-26 address + edit link both URL modes; TS-7 step 2 viewer and no-permission 403s on every
+      screen and action, subnav per permission, 404s; TS-2 steps 1-4 through the controller; the
+      refused page post keeping and escaping `</textarea><script>`; TN-15 later save wins whole, `fr`
+      keeps accents; TN-22/TN-24 an outside set listed, read live, edited; TS-11 steps 2-3; picks
+      none / set / missing kept / refused; TS-3 steps 1-3; TS-8 step 4), `RulesControllerTest`'s
+      manager nav item with its subnav, unit `StopwordSetTest` +1 (+ edit-name cases). Mutation-
+      checked: stopwords rules after the collection rule fails the address test; the textarea
+      assigned unsplit fails 7; saving every posted pick fails the missing-pick test. craft5: m261106
+      applied, `harbour_{content,people,products}_stopwords` deleted, `collections/apply` created
+      `common_en` (en, 54), exit 0. The browser pass is 5.2's (B5 #4). B5 #1 green on 8.2 + 8.4:
+      318 unit + 226 integration; #2 no output; #3 valid.
 - [ ] **1.10 Transfer and console** - `src/services/RulesTransfer.php` (export `stopwords` as
       `null` or `{set, locale, words}`; read and import per BR-6; adopt's stopwords option and its
       strings removed), `src/console/controllers/RulesController.php` (`--stopword-set` gone; import
