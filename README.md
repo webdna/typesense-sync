@@ -425,8 +425,8 @@ preset off.
 **Override `query_by` and `query_by_weights` together, or neither.** A page that sends its own
 `query_by` keeps the preset's weights, and Typesense refuses every search whose number of weights
 differs from the number of fields. With a preset, let the page leave out what the preset sets.
-`examples/alpine/search.js` sends `query_by` and `per_page` (its `queryBy` and `perPage` options),
-so change it when you adopt a preset.
+`examples/alpine/search.js` sends `query_by` and `per_page` only when given its `queryBy` and
+`perPage` options, so with a preset write `typesenseSearch()`.
 
 A preset may not set `collection`, `q`, `filter_by`, `exclude_fields`, `expires_at`, `stopwords`,
 `preset` or `searches`: the plugin or the request owns those. A preset that breaks this is reported

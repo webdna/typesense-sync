@@ -14,6 +14,11 @@
  *
  * It talks to Typesense's REST API directly, with no client library. Swap in InstantSearch or
  * typesense-js if the page needs facets and widgets.
+ *
+ * `queryBy` and `perPage` are sent only when given. With a preset (the collection's
+ * `search.preset`) leave them out and the preset decides; a `queryBy` sent beside a preset's
+ * `query_by_weights` must match its field count, or Typesense refuses every search. Without a
+ * preset, `queryBy` is required.
  */
 export default function typesenseSearch(options = {}) {
     return {
@@ -22,8 +27,10 @@ export default function typesenseSearch(options = {}) {
         hits: [],
         found: 0,
         page: 1,
-        perPage: options.perPage ?? 10,
-        queryBy: options.queryBy ?? 'title,summary,keywords',
+        perPage: options.perPage ?? null,
+        queryBy: options.queryBy ?? null,
+        // Results per page as Typesense applied them (the preset's, when perPage is not given).
+        pageSize: options.perPage ?? 10,
         filterBy: options.filterBy ?? '',
         sortBy: options.sortBy ?? '',
         loading: false,
@@ -45,7 +52,7 @@ export default function typesenseSearch(options = {}) {
         },
 
         get pages() {
-            return Math.max(1, Math.ceil(this.found / this.perPage));
+            return Math.max(1, Math.ceil(this.found / this.pageSize));
         },
 
         async search(page = 1) {
@@ -76,11 +83,17 @@ export default function typesenseSearch(options = {}) {
 
             const params = new URLSearchParams({
                 q,
-                query_by: this.queryBy,
                 page: String(page),
-                per_page: String(this.perPage),
                 highlight_full_fields: 'title',
             });
+
+            if (this.queryBy) {
+                params.set('query_by', this.queryBy);
+            }
+
+            if (this.perPage) {
+                params.set('per_page', String(this.perPage));
+            }
 
             if (this.filterBy) {
                 params.set('filter_by', this.filterBy);
@@ -116,6 +129,7 @@ export default function typesenseSearch(options = {}) {
                     highlight: hit.highlight?.title?.snippet ?? null,
                 }));
                 this.found = body.found ?? 0;
+                this.pageSize = body.request_params?.per_page ?? this.pageSize;
                 this.page = page;
             } catch (e) {
                 if (ticket === this.ticket) {

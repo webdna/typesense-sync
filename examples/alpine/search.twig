@@ -11,13 +11,16 @@
  # `filter` narrows what this page's key can reach, on top of the publication window. It is
  # embedded in the key, so a visitor cannot remove it, but it is readable, so never put a secret
  # in it. For example, to search one section only: `filter: 'section:=`News`'`.
+ #
+ # `queryBy` and `perPage` are sent only when given. When the collection names a preset
+ # (`search.preset`) that sets them, write `typesenseSearch()` and let the preset decide.
  #}
 {% set searchConfig = craft.typesense.searchConfig('content', {
     ttl: 3600,
 }) %}
 
 <div
-    x-data="typesenseSearch({ perPage: 10 })"
+    x-data="typesenseSearch({ queryBy: 'title,summary,keywords', perPage: 10 })"
     data-typesense-config="{{ searchConfig|json_encode|e('html_attr') }}"
 >
     <form role="search" x-on:submit.prevent="search()">

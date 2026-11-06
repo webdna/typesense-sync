@@ -17,6 +17,7 @@
 
 ### Changed
 - `collections/apply` also applies the analytics rules, declared and insights, after the collections, so it is the one deploy step. With `--collection` it applies only that collection's rules.
+- The Alpine search example (`examples/alpine/search.js`) sends `query_by` and `per_page` only when given its `queryBy` and `perPage` options, so with a preset `typesenseSearch()` lets the preset decide; its page count follows the `per_page` Typesense applied. `search.twig` passes `queryBy` itself. A copy made from 1.1 that always sends `query_by` fails every search on a collection whose preset sets `query_by_weights`, unless the field counts match.
 - `stopwords` and `preset` are reserved key parameters: a caller or a `Search::EVENT_DEFINE_SCOPED_KEY` handler cannot set them.
 - Uninstalling also drops the stopword-pick, search-count and insights-update tables. Every stopword set (`common_en` included), the presets and the insights rules stay in Typesense; the README says how to remove them.
 
