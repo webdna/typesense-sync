@@ -1,9 +1,9 @@
 ---
 spec: Stopwords, presets and search insights
 slug: search-insights
-status: approved
-version: 1.0.2
-date: 2026-11-05
+status: draft
+version: 1.1
+date: 2026-11-06
 author: Claude, with Sam Birch
 client: webdna (Plugin Store product); first site St Monica Trust
 approver: Sam Birch
@@ -13,7 +13,7 @@ related: [2026-09-30-typesense-sync.md, 2026-10-29-typesense-rules.md, _scope/se
 
 # Stopwords, presets and search insights
 
-> **Status:** approved - **Version:** 1.0.4 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
+> **Status:** draft (1.1 revision, awaiting approval) - **Version:** 1.1 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
 > Editors can see what people search for and what finds nothing, fix a failed search in two clicks,
 > and tell search which words to ignore; developers can set how search behaves in one place.
 
@@ -21,16 +21,25 @@ related: [2026-09-30-typesense-sync.md, 2026-10-29-typesense-rules.md, _scope/se
 
 ## 1. How it works
 
-The **Typesense** section in the control panel gains two tabs on each collection's page.
-**Insights** shows what visitors searched for over the last 7, 30 or 90 days: the most popular
+The **Typesense** section in the control panel gains an **Insights** tab on each collection's page,
+and a **Stopwords** screen beside the collections. **Insights** shows what visitors searched for over the last 7, 30 or 90 days: the most popular
 searches, how each moved against the period before, and the searches that found nothing. Beside each
 search that found nothing are two buttons, **Add synonym** and **Add rule**. Each opens the form
 editors already use, with the search filled in, so "nursing hom" finding nothing becomes a synonym of
 "nursing home" in two clicks. Once a failed search has a synonym or a rule, the list says so.
 
-**Stopwords** is a list of words search ignores, such as *the*, *please* or *near me*'s *near*. A
-search for "the garden room" then searches "garden room". Saving puts the change live straight away,
+**Stopwords** are words search ignores, such as *the*, *please* or *near me*'s *near*. A search for
+"the garden room" then searches "garden room". Typesense keeps stopwords in named **sets** on the
+server, and a search names one set. The Stopwords screen lists every set on the server, whoever made
+it, and creates, edits and deletes them. The plugin ships one, **`common_en`**: the 54 common English
+words of Typesense Cloud's own set, added to the server when it is missing. **Each collection uses one
+set or none, and none until an editor picks one.** Saving a set or a pick puts it live straight away,
 on every search the site makes through the plugin, with nothing to change in the site's own code.
+
+**A set belongs to the Typesense server, not to the site.** Every site and environment using that
+server shares it, so editing `common_en` on staging changes it for production too when the two share
+a cluster. The screen says so. That is why the plugin keeps no copy of the words: the server is the
+one place they live, and Craft stores only which set each collection uses.
 
 For developers, **presets** name a collection's search settings (which fields are searched and how
 heavily each counts, the sort, results per page) once in the plugin's config file. The site's search
@@ -53,6 +62,8 @@ rejected: a search that was popular two years ago would top the list for ever.
 | Insights | The tab showing what was searched for in a period, and what found nothing |
 | No-results search | A search that showed the visitor nothing at all |
 | Stopword | A single word search ignores |
+| Stopword set | A named list of stopwords held on the Typesense server and shared by everything using it |
+| Pick | The one stopword set a collection uses, or none |
 | Preset | A named set of search settings declared by a developer, applied to the site's searches |
 | Daily update | The once-a-day copy of Typesense's counts that insights are built from |
 
@@ -62,8 +73,11 @@ rejected: a search that was popular two years ago would top the list for ever.
 
 **In scope**
 
-- A Stopwords tab per collection. Editors add and remove single words, live on save.
-- Stopwords applied to every search made with the plugin's search keys.
+- One Stopwords screen for the whole server. Editors list, create, edit and delete stopword sets
+  (name, locale, single words), including sets made outside the plugin, live on save.
+- The shipped `common_en` set, added to the server by setup when it is missing.
+- Each collection picks one set or none (none by default), applied to every search made with the
+  plugin's search keys.
 - Presets declared in config, pushed with the rest of the setup, applied to the site's searches,
   and shown with their state in the utility.
 - Insights switched on per collection by the developer, with one setting.
@@ -74,7 +88,7 @@ rejected: a search that was popular two years ago would top the list for ever.
 - Add synonym and Add rule from a no-result search, and a note once one exists.
 - A separate permission to view insights.
 - One setup command for every environment, which the guide tells sites to add to their deploy steps.
-- Stopwords travel in the existing export and import, and can be adopted from a hand-made list.
+- A collection's pick, with its set, travels in the existing export and import.
 
 **Out of scope**
 
@@ -87,6 +101,9 @@ rejected: a search that was popular two years ago would top the list for ever.
 | Editing presets in the control panel | A wrong setting breaks every search. Presets stay a developer change |
 | Phrases as stopwords | Typesense ignores single words only. A two-word entry is refused, not split |
 | Searches across several collections at once in one preset | No site needs it yet |
+| Different words per environment under one set name | A set is the server's, shared by every environment using it. An environment that needs its own words uses its own set, under another name |
+| A copy of the words in Craft | Sets are editable from anywhere (the Typesense dashboard, another site), so a copy would drift. The server is the one store |
+| Adopting a hand-made set into the plugin | No longer needed: every set on the server is listed, editable and pickable as it is |
 
 **Later**
 
@@ -94,7 +111,7 @@ rejected: a search that was popular two years ago would top the list for ever.
 - CSV download of a period's figures.
 - Charts of a search over time.
 - A weekly email of the top no-results searches.
-- A stopword list in another language's word rules.
+- Shipped sets for other languages beside `common_en`.
 
 ---
 
@@ -125,14 +142,23 @@ rejected: a search that was popular two years ago would top the list for ever.
    3. The page says when figures were last updated.
 
 **3. Tell search to ignore a word**
-   1. An editor opens the collection's Stopwords tab and adds *please* and *the*.
-   2. They save. The page confirms the list is live.
-   3. A visitor searching "please garden room" gets the results for "garden room".
+   1. An editor opens Typesense, then Stopwords. `common_en` is listed with its 54 words, used by no
+      collection. The page says sets are shared by every site using this Typesense server.
+   2. They open `common_en`, add *please* and save. The page confirms the set is live.
+   3. Under *Collections* on the same screen they pick `common_en` for their collection and save.
+   4. A visitor searching "please the garden room" gets the results for "garden room".
+
+**3a. A set of their own**
+   1. On Stopwords, an editor clicks **New set**, names it `care_words`, sets locale `en` and enters
+      *the*, *near* and *please*, one per line.
+   2. They save, then pick `care_words` for the collection instead of `common_en`.
+   3. Trying to delete `care_words` while a collection uses it is refused, naming the collection.
 
 **4. Developer sets up**
    1. The developer turns insights on for the collection and declares a preset in the config file.
    2. They run the setup command, or let the deploy run it: the guide shows adding it to the site's
-      deploy steps. It creates the analytics behind insights and pushes the preset.
+      deploy steps. It creates the analytics behind insights, pushes the preset and adds `common_en`
+      when the server has no set of that name.
    3. They schedule the daily command beside the site's other scheduled tasks.
 
 **First run - the empty state.**
@@ -147,20 +173,26 @@ rejected: a search that was popular two years ago would top the list for ever.
 - **Switched on, no figures yet:** "Insights started on 5 Nov. Figures appear after the next daily
   update." The first update only takes a starting point (BR-15), so the first figures appear the day
   after.
-- **Stopwords, none yet:** the tab explains what a stopword is, gives an example, and says one word
-  per entry.
+- **Stopwords, no sets on the server yet** (before the first setup): the screen explains what a
+  stopword and a set are, gives an example, says one word per entry, says `common_en` arrives with
+  the next `collections/apply`, and offers **New set**.
+- **Stopwords, nothing picked:** each collection reads *None* under *Collections*, and the help line
+  says search ignores no words until a set is picked.
 
 ---
 
 ## 4. Data model
 
-**`typesensesync_stopwords`**: one row per word.
+**`typesensesync_stopwordpicks`**: one row per collection that uses a stopword set.
 
 | Field | Type | Notes |
 |---|---|---|
 | id, dateCreated, dateUpdated, uid | Craft standard | |
-| collection | string(64) | Collection config handle, as on the rules tables |
-| word | string(64) | Stored lower case. Unique per collection |
+| collection | string(64) | Collection config handle, as on the rules tables. Unique |
+| stopwordSet | string(64) | The set's name on the Typesense server, as typed (BR-2) |
+
+No row means the collection uses no set (BR-3). The words themselves are never stored in Craft: a
+set lives on the Typesense server, and the screen reads and writes it there (BR-1).
 
 **`typesensesync_searchcounts`**: one row per collection, kind, search and day.
 
@@ -190,13 +222,15 @@ against, when figures were last updated (BR-13) and since when nothing has been 
 
 **Why this shape.** A period's figure is `SUM(added)` over its days, so a 90-day screen is one grouped
 query and never a replay of history. `total` is kept only so the next update can work out its
-`added`. Stopwords are one row per word, not one list, so the unique key stops duplicates and an
-import merges without parsing. There is no per-word on/off switch: a stopword is cheap to delete and
-add back. Presets have no table, because they live in config.
+`added`. Stopwords keep only the pick in Craft: a set is a server-wide object that the Typesense
+dashboard or another site can change, so a second copy here would drift, and two environments
+sharing a cluster would overwrite each other's copy on every push. Presets have no table, because
+they live in config.
 
-**On deletion.** A collection removed from config leaves its stopwords and counts in place. They are
+**On deletion.** A collection removed from config leaves its pick and counts in place. They are
 listed as orphaned and deleted by `rules/prune` (BR-6), which deletes its update record with them
-(not counted: on its own it holds nothing worth listing). Counts and update records older than 400
+(not counted: on its own it holds nothing worth listing). Pruning never deletes a stopword set:
+the set is the server's and may be picked elsewhere. Counts and update records older than 400
 days are deleted by the daily update (BR-17). Uninstall drops all three tables (BR-7).
 
 ---
@@ -205,13 +239,13 @@ days are deleted by the daily update (BR-17). Uninstall drops all three tables (
 
 | # | Rule |
 |---|---|
-| BR-1 | Each declared collection owns one stopwords set named `<live alias>_stopwords`. It is created at apply and setup even when empty (as one inert placeholder word, since Typesense refuses an empty list), and pushed whole on every save, delete or import. A failed push keeps the edit and queues a retry, as rules do. The editor sees "Saved, not live yet: <reason>". |
-| BR-2 | A stopword is one word: 1 to 64 characters after trimming, with no whitespace and no punctuation Typesense splits on. Anything else is refused with "One word per entry". Stored and compared in lower case, unique per collection, up to 1,000 per collection. |
-| BR-3 | **Every scoped key the plugin signs for a collection embeds `stopwords: <its set>`**, so stopwords apply with no front-end change and the browser cannot switch them off. `stopwords` joins the reserved parameters a caller or a `DefineScopedKeyEvent` handler cannot set. Stopwords are not a collection link: Typesense 30.0 has none, and refuses a PATCH naming one. |
-| BR-4 | Stopwords take part in the set state the section, the utility and `collections/status` already report (in step, out of step, missing). Apply pushes an out-of-step set. Craft wins on drift, as for rules. |
-| BR-5 | Export adds a `stopwords` list (strings, alphabetical) and keeps `version: 1`. Import replaces a collection's stopwords **only when the file has the key**, so a 1.1 file leaves them untouched. Adopt gains `--stopword-set=<name>`: it adds that set's words (refusing any that break BR-2 and listing them) and never deletes the source set. |
-| BR-6 | Stopwords and search counts for an undeclared collection are listed as orphaned with its rules, and `rules/prune <handle> --confirm=<handle>` deletes them too. |
-| BR-7 | Uninstall drops the three new tables. It leaves the Typesense stopwords sets, presets and insights rules in place. The README says how to remove them. |
+| BR-1 | **Stopword sets live on the Typesense server and belong to it.** The plugin stores no words. The Stopwords screen lists every set on the server (`GET /stopwords`), made by the plugin or not, and creates, edits and deletes any of them. A save PUTs the whole set at once, and the screen then shows the set as the server reads it back: lower case and folded (`café` reads `cafe`, profile Traps). When Typesense is unreachable or refuses the set, nothing is saved, the page says so ("Typesense could not be reached. Nothing was saved."), and the form keeps what the editor typed. Nothing is queued: with no copy in Craft there is nothing to retry from. The screen says, above the sets, that every site and environment using this server shares them. |
+| BR-2 | **A set** has a name of 1 to 64 characters from `A-Z a-z 0-9 _ -`, an optional locale (as Typesense takes it, e.g. `en`, up to 16 characters), and **1 to 1,000 words**: Typesense refuses an empty set, so "A set needs at least one word." **A word** is 1 to 64 characters after trimming, letters, marks and digits only (`Stopword::WORD_PATTERN`); anything else is refused with "One word per entry". Words compare folded (`Stopword::fold()`), so *café* and *cafe* are one word, and repeats collapse. Creating a set under a name the server already holds is refused ("A set named x already exists."). A set's name cannot be changed: a new name is a new set. A refusal saves nothing and lists every reason. |
+| BR-3 | **Each collection uses one set or none, and none until an editor picks one** (Sam, 6 Nov 2026). The pick is a row in `typesensesync_stopwordpicks`, made on the Stopwords screen, and may name any set on the server. **Every scoped key the plugin signs embeds `stopwords`**: the picked set's name, or `''` for none, so stopwords apply with no front-end change and the browser can neither switch a set off nor pick one (task 1.6 probes that an embedded `''` shuts the request out, as it does for `preset`). `stopwords` stays a reserved parameter a caller or a `DefineScopedKeyEvent` handler cannot set. Stopwords are not a collection link: Typesense 30.0 has none, and refuses a PATCH naming one. A pick takes effect on the next key signed; no push is needed. |
+| BR-4 | **The plugin ships `common_en`**: locale `en`, the 54 words in Appendix A #4. `collections/apply` and `setup` create it when the server has no set of that name, and never change it when one exists, whatever its words, so an editor's edits stand. It is otherwise an ordinary set: listed, edited, picked and deleted like any other. Deleted, it comes back with the shipped words at the next apply. Nothing picks it by default (BR-3). |
+| BR-5 | **A picked set missing from the server fails every search on that collection** (30.0: "Could not find the stopword set named x", profile Traps). So: deleting a set that a collection on this site picks is refused, naming the collections; the delete confirmation for any set says other sites using this server may pick it; and `collections/status`, `collections/apply`, `setup`, the utility and the collection's section banner report a missing pick as "missing: every search on <collection> fails until it is recreated or another set is picked". `collections/apply` and `setup` exit 1 for a missing pick, after creating `common_en`, so a missing `common_en` pick heals itself and a deploy fails loudly on any other. |
+| BR-6 | Export adds `stopwords`: `null` when the collection picks none, else `{set, locale, words}` (words alphabetical), keeping `version: 1`. Import changes the pick **only when the file has the key**, so a 1.1 file leaves it untouched; `null` picks none. When the set is missing on the target server, import creates it from the file (BR-2 applies; a refused word refuses the import); when it exists, its words are left as they are, and import says so if they differ from the file's. `rules/prune` deletes an undeclared collection's pick and search counts with its rules, and never a set. The adopt option `--stopword-set` is gone: any set on the server is picked directly. |
+| BR-7 | Uninstall drops the three new tables. It leaves every Typesense stopword set (`common_en` included, since other sites on the server may pick it), presets and insights rules in place. The README says how to remove them. |
 | BR-8 | A collection's `presets` config is a map of handle to search parameters. Each is pushed as `<live alias>_<handle>` by apply and setup (`PUT /presets/<name>`), compared after normalising, and reported per collection by status and the utility (in step, differs, missing). A preset on the server under the collection's prefix but not declared is listed as unmanaged and never deleted. |
 | BR-9 | A preset may not set `collection`, `q`, `filter_by`, `exclude_fields`, `expires_at`, `stopwords` or `preset`, which the plugin or the request owns, or `searches` (multi-search presets, §2). `Settings::getProblems()` names any of these, and any non-scalar value, so a bad preset is reported before it is pushed. |
 | BR-10 | A collection's `search.preset` names the preset every scoped key for it embeds. A caller can name another declared preset (`searchConfig(handle, {preset: 'x'})`). An undeclared one returns null, logged with a warning, like an invalid key. A parameter the browser sends explicitly overrides the preset's value. That is Typesense's own precedence, probed on 30.0 for a request and re-probed for a key in task 2.1. |
@@ -224,11 +258,12 @@ days are deleted by the daily update (BR-17). Uninstall drops all three tables (
 | BR-17 | Each update deletes count rows older than 400 days. |
 | BR-18 | Insights shows a period of 7 (default), 30 or 90 days ending today. Both tables list up to 50 searches by period count, highest first, with ties alphabetical. *Change* compares the period with the one before it, as a percentage, or *New* when the earlier period had none. *No-results searches* has no change column. |
 | BR-19 | A no-results search reads *Has a synonym* when any of the collection's enabled synonym groups contains it as a word or main term, and *Has a rule* when an enabled rule's query equals it (case-insensitive, any match type). Add synonym opens the new-group form with the search as its first word. Add rule opens the new-rule form with it as the query, match *Exact*. Nothing is saved until the editor saves. |
-| BR-20 | New permission `typesense-sync:viewInsights`, label *View search insights*. The Typesense nav item and the collections page show for either permission. Insights needs either permission: `manageRules` includes it, because the editors who fix searches need to see them (Sam, 5 Nov). Stopwords, rules and synonyms need `manageRules`, and so do the Add buttons. `viewInsights` alone gives Insights and nothing else. Every action checks its own permission and answers 403 otherwise. |
+| BR-20 | New permission `typesense-sync:viewInsights`, label *View search insights*. The Typesense nav item and the collections page show for either permission. Insights needs either permission: `manageRules` includes it, because the editors who fix searches need to see them (Sam, 5 Nov). The Stopwords screen (sets and picks), rules and synonyms need `manageRules`, and so do the Add buttons; a viewer sees no Stopwords link. `viewInsights` alone gives Insights and nothing else. Every action checks its own permission and answers 403 otherwise. |
 | BR-21 | Search terms are visitors' own text: every one is escaped where it is shown, and used only as a prefill value, never as markup. |
 | BR-23 | **Typesense cannot be asked whether it records searches.** Without the server flags, 30.0 accepts analytics rules and events and records nothing, and `POST /config` answers success to any key (probed 5 Nov 2026). So when a collection's updates span two or more UTC days and none has found a search, Insights says "No searches have been recorded since <date>. The Typesense server may not have search analytics switched on." It never says analytics are off, and setup never reports them off. |
 | BR-24 | **Nothing runs on `craft up`.** Setup is only ever `typesense-sync/collections/apply` (or `setup`), which already applies analytics rules (declared and insights), presets, and the sets and their links. The README shows adding it as a deploy step after `craft up`, and says an unreachable Typesense makes it exit 1, so a site chooses whether that fails its deploy. A hook on `up` was rejected (0.4): it would also run on every local and CI `up`, writing to a cluster that may be shared, and split apply into two paths. |
 | BR-25 | Before it reads counts, the daily update creates any missing insights rule or destination for that collection. It never changes or deletes a rule that exists, and it is skipped when `analytics.enabled` is off. |
+| BR-26 | The Stopwords screen lives at `admin/typesense/stopwords`, a path a collection's address could otherwise take, so its URL rules come before the collection rule, and `Settings::getProblems()` reports a collection whose handle is `stopwords`. |
 | BR-22 | Every new user-facing string goes through `Craft::t('typesense-sync', …)` and into the translations file. Log lines stay English. README and CHANGELOG `1.2.0` document every new config key (`ReadmeTest` enforces it). |
 
 **Non-functional**
@@ -238,11 +273,14 @@ days are deleted by the daily update (BR-17). Uninstall drops all three tables (
   names the 400-day retention.
 - The daily update reads at most `limit` rows per destination per collection, in pages of 250. It
   runs in the queue or the console, never in a CP request.
+- The Stopwords screen makes one `GET /stopwords` per view (every set and its words), and a set's
+  page one `GET /stopwords/<name>`. Signing a key reads only the pick from Craft, never the server,
+  so a missing set is caught by status and apply (BR-5), not on every page view.
 - The Insights page runs two grouped queries on the counts table. Nothing on it calls Typesense
   except the "last updated" state, which comes from Craft.
 - Accessibility: Craft's own admin tables, select and buttons. No new widgets.
 - Server: Typesense 30.0 or later, unchanged. `typesense-php` 6 has `stopwords` and `presets`
-  (task 1.2 confirms both).
+  (confirmed in task 1.2: `$client->stopwords->get/getAll/put/delete`).
 
 ---
 
@@ -250,24 +288,30 @@ days are deleted by the daily update (BR-17). Uninstall drops all three tables (
 
 | Method | Path | Purpose | Auth | Returns |
 |---|---|---|---|---|
-| GET | `admin/typesense/<collection>/stopwords` | Stopwords tab | manageRules | page |
-| POST | `typesense-sync/stopwords/save` | Add words (one per line) | manageRules | redirect + flash |
-| POST | `typesense-sync/stopwords/delete` | Delete a word | manageRules | JSON (admin table) |
+| GET | `admin/typesense/stopwords` | Stopwords screen: every set on the server, and each collection's pick | manageRules | page |
+| GET | `admin/typesense/stopwords/new` | New set form | manageRules | page |
+| GET | `admin/typesense/stopwords/edit/<name>` | Edit a set (name fixed) | manageRules | page; 404 when the server has no such set |
+| POST | `typesense-sync/stopwords/save` | Create or replace a set (name, locale, words one per line) | manageRules | redirect + flash, or the form with errors |
+| POST | `typesense-sync/stopwords/delete` | Delete a set (refused while a collection here picks it) | manageRules | JSON (admin table) |
+| POST | `typesense-sync/stopwords/save-picks` | Each collection's set, or none | manageRules | redirect + flash |
 | GET | `admin/typesense/<collection>/insights?days=7\|30\|90` | Insights tab | viewInsights | page |
 | GET | `admin/typesense/<collection>/synonyms/new?word=<term>` | Prefilled group (existing screen) | manageRules | page |
 | GET | `admin/typesense/<collection>/rules/new?query=<term>` | Prefilled rule (existing screen) | manageRules | page |
 | CLI | `typesense-sync/insights/update [<handle>]` | The daily update | console | exit 0 / 1 |
-| Twig | `craft.typesense.searchConfig(handle, {preset})` | Existing; now embeds stopwords + preset | n/a | config or null |
+| Twig | `craft.typesense.searchConfig(handle, {preset})` | Existing; now embeds the picked stopword set (or `''`) + preset | n/a | config or null |
 
 **Screens**
 
 | Surface | New or reuse | Notes |
 |---|---|---|
-| Collection tabs | Reuse `_section/layout.twig` | Tabs Rules, Synonyms, Stopwords, Insights, each shown only to someone holding its permission |
-| Stopwords tab | New | A textarea, one word per line, with Add. An admin table of words with delete. State banner as on the other tabs |
+| Collection tabs | Reuse `_section/layout.twig` | Tabs Rules, Synonyms, Insights, each shown only to someone holding its permission. No Stopwords tab |
+| Section subnav | Reuse the nav item | *Collections* and *Stopwords* (Stopwords for `manageRules` only) |
+| Stopwords screen | New | The shared-server notice. *Sets*: an admin table (Name, Locale, Words, Used by, delete) with **New set**. *Collections*: one select per declared collection (None + every set on the server) and Save. Unreachable server: the notice in place of both tables |
+| Stopword set form | New | Name (new set only), Locale, a textarea of words one per line, the "n of 1000" line, Save. Help: one word per entry, a search made only of stopwords finds nothing (TN-1), the words read back folded |
 | Insights tab | New | Period select. *Popular searches* (Search, Searches, Change). *Searches with no results* (Search, Searches, Status, actions). "Last updated" line |
-| Collections page | Reuse | Adds a Stopwords count column |
-| Utility | Reuse | Per collection: stopwords set state and preset rows. The insights rules sit in the analytics pane |
+| Collections page | Reuse | A Stopwords column: the picked set's name, *None*, or *missing* (BR-5) |
+| Collection banner | Reuse | A missing pick shows as the BR-5 problem |
+| Utility | Reuse | Per collection: the stopwords pick (set, none, missing) and preset rows; `common_en` present or missing. The insights rules sit in the analytics pane |
 
 **Design source.** No design. The screens extend the 1.1 section's patterns, with CP font sizes, no
 in-body headings and Craft's admin tables, as settled in the rules spec's 3.2 browser pass.
@@ -283,16 +327,18 @@ browser pass (task 5.1).
 
 | # | Given / When / Then | Proved by |
 |---|---|---|
-| AC-1 | Given *the* is a stopword, when a visitor searches "the garden" on the site, then they get the results for "garden", and no site code changed | TS-1 |
-| AC-2 | When an editor adds "care home" as a stopword, then it is refused with "One word per entry" and nothing is saved | TS-2 |
-| AC-3 | When Typesense is unreachable and an editor adds a stopword, then it is saved, the page says "Saved, not live yet", and it goes live when Typesense returns | TS-3 |
+| AC-1 | Given a collection picks a set holding *the*, when a visitor searches "the garden" on the site, then they get the results for "garden", and no site code changed. Given it picks none, *the* is searched | TS-1 |
+| AC-2 | When an editor saves a set with "care home" in it, then it is refused with "One word per entry" and nothing is saved | TS-2 |
+| AC-3 | When Typesense is unreachable and an editor saves a set, then the page says nothing was saved and the form keeps what they typed | TS-3 |
 | AC-4 | Given a declared preset of 5 results per page, when setup runs, then the site's search shows 5 per page with no JavaScript change, and the utility shows the preset in step | TS-4 |
 | AC-5 | Given a week of searches, when a manager opens Insights, then the popular searches for the last 7 days show with their counts and change, and "last updated" | TS-5 |
 | AC-6 | When a manager switches to 30 or 90 days, then the figures and change are for that period | TS-5 |
 | AC-7 | Given a search that found nothing, when an editor clicks Add synonym and saves the group, then Insights shows the search as *Has a synonym*. The same for Add rule and *Has a rule* | TS-6 |
 | AC-8 | Given a user with only *View search insights*, when they open Typesense, then they see Insights only, no Add buttons, and cannot open Stopwords, Rules or Synonyms | TS-7 |
 | AC-9 | Before insights are on, or before the first figures, the tab says why and what happens next | TS-8 |
-| AC-10 | Exporting a collection and importing it elsewhere carries its stopwords. A file exported by 1.1 imports without touching stopwords | TS-9 |
+| AC-10 | Exporting a collection and importing it on another server carries its pick and creates the set there if missing. A file exported by 1.1 imports without touching the pick | TS-9 |
+| AC-11 | After setup on a server with no sets, `common_en` is listed with its 54 words and no collection uses it; an editor's edit to it survives the next setup | TS-11 |
+| AC-12 | A set a collection uses cannot be deleted from the screen; if it goes missing anyway, status and apply say every search on that collection fails | TS-11 |
 
 ### Test data and preconditions
 
@@ -300,8 +346,12 @@ browser pass (task 5.1).
   force `POST /analytics/flush`, as the 1.0 analytics tests do.
 - Counts-table fixtures written directly for the period maths (TS-5, TN-7 to TN-9), so no test waits
   for real days. The update takes an injectable "today" (test hook below).
-- craft5: the `content` collection with `insights => true`, a preset, stopwords, and a user
-  holding only `viewInsights` (to be made in task 4.2; not there today).
+- craft5: the `content` collection with `insights => true`, a preset, a stopwords pick, and a user
+  holding only `viewInsights` (made in task 4.2). craft5's local Typesense holds the three
+  per-collection `<alias>_stopwords` sets the superseded build pushed; task 1.9 deletes them.
+- Integration tests name their sets under the test prefix, and `TestCollections::deleteAll()`
+  deletes those. The test container's server is the suite's own, so a test may delete and recreate
+  `common_en`; it must leave it present when it ends.
 
 ### Scenarios
 
@@ -309,26 +359,30 @@ browser pass (task 5.1).
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Index "the garden room" and "the theatre"; save stopword *the* | Set `<alias>_stopwords` holds `the` |
-| 2 | Sign a key with `searchConfig()`; search "the garden" with it | 1 hit, "the garden room" |
-| 3 | Search "the garden" with the same key and `stopwords=` empty in the request | Still 1 hit (the embedded value wins) |
-| 4 | Delete the stopword; search "the" with a new key | Both documents |
+| 1 | Index "the garden room", "the theatre" and "garden shed" (1.3's fixture: "garden shed" matches "the garden" only when *the* is dropped); no pick | Every key embeds `stopwords: ''` |
+| 2 | Search "the garden" with a `searchConfig()` key, and again with `stopwords=<a set holding the>` in the request | 1 hit both times: no set applies, and the request cannot pick one |
+| 3 | Save set `<prefix>_words` holding *the*; pick it; sign a new key; search "the garden" | "the garden room" and "garden shed" |
+| 4 | Same key, with `stopwords=` empty and `stopwords=other` in the request | Still both (the embedded value wins) |
+| 5 | Pick none; sign a new key; search "the garden" | 1 hit again |
 
-*Success criterion: a search through a plugin key ignores a stopword, and the request cannot remove it.*
+*Success criterion: a search through a plugin key ignores exactly the picked set's words, none by default, and the request can neither remove nor add a set.*
 
 **TS-2 - Stopword validation** - *covers AC-2, BR-2* - unit + integration
 | # | Step | Expected |
 |---|---|---|
-| 1 | Save "care home", "care-home", "  The ", "the" | First two refused "One word per entry"; "the" stored once |
-| 2 | Save a 1,001st word | Refused with the limit |
-*Success criterion: only single words reach the table, once each.*
+| 1 | Save a set with "care home", "care-home", "  The ", "the" | Refused, listing the first two "One word per entry"; nothing sent to the server |
+| 2 | Save "  The ", "the", "café", "cafe" | Saved as *the*, *cafe* (repeats and folds collapse) |
+| 3 | Save 1,001 words; save no words | "…1000…" refused; "A set needs at least one word." |
+| 4 | New set named `care words`, then `common_en` | "Name" refused (characters); "A set named common_en already exists." |
+*Success criterion: only valid single words reach the server, once each, under a valid new name.*
 
-**TS-3 - Push failure keeps the edit** - *covers AC-3, BR-1, BR-4* - integration (mocked client)
+**TS-3 - Unreachable server** - *covers AC-3, BR-1* - integration (mocked client)
 | # | Step | Expected |
 |---|---|---|
-| 1 | Make the push fail; save a word | Row saved; flash "Saved, not live yet: …"; one PushRules job queued |
-| 2 | Restore; run the queue | Set in step |
-*Success criterion: nothing an editor typed is lost to an outage.*
+| 1 | Make the server unreachable; save a set | "Typesense could not be reached. Nothing was saved."; the form shows the typed name, locale and words; no job queued, no row written |
+| 2 | Open the Stopwords screen | The notice in place of the tables; no PHP error |
+| 3 | Save picks while unreachable | Saved (picks are Craft's); the flash says the sets could not be checked |
+*Success criterion: an outage never half-saves a set, and what the editor typed is still on the page.*
 
 **TS-4 - Presets** - *covers AC-4, BR-8, BR-9, BR-10* - integration
 | # | Step | Expected |
@@ -363,7 +417,7 @@ browser pass (task 5.1).
 | # | Step | Expected |
 |---|---|---|
 | 1 | As a viewInsights-only user, GET the collection page | Tabs: Insights only; no Add buttons |
-| 2 | GET stopwords, rules, synonyms tabs; POST stopwords/save | 403 each |
+| 2 | GET the Stopwords screen, a set's form, rules and synonyms tabs; POST stopwords/save, delete and save-picks | 403 each; no Stopwords subnav item |
 | 3 | As a manageRules-only user, GET insights | Insights shown, with the Add buttons |
 *Success criterion: each permission opens exactly its own screens.*
 
@@ -373,19 +427,21 @@ browser pass (task 5.1).
 | 1 | Insights off; open the tab | "Insights are off for this collection…" |
 | 2 | On, analytics disabled in config | Names `analytics.enabled` |
 | 3 | On, before any update; then after the first | "Figures appear after two daily updates…"; then "Insights started on … Figures appear after the next daily update." |
-| 4 | No stopwords | The explanation and example |
+| 4 | A server with no sets; then sets but no pick | The explanation, example and `common_en` line; then *None* per collection and the help line |
 | 5 | On, updates on D and D+2 that found no searches | The BR-23 message, naming the start date |
 *Success criterion: no tab is ever blank or broken.*
 
-**TS-9 - Transfer** - *covers AC-10, BR-5, BR-6* - integration (console)
+**TS-9 - Transfer** - *covers AC-10, BR-6* - integration (console)
 | # | Step | Expected |
 |---|---|---|
-| 1 | Export a collection with stopwords | `stopwords` key, alphabetical |
-| 2 | Import into a clean collection | Same words; set pushed |
-| 3 | Import a 1.1 file (no key) into a collection with stopwords | Stopwords unchanged |
-| 4 | Adopt a hand-made set with "a b", "the" and "don't" | On 30.0, which reads it back as *a*, *b*, *the*, *dont*: the words not already there added, "the" listed as already a stopword; on a server returning "a b" as written, it is listed as refused. Source set intact |
-| 5 | Undeclare the collection; `rules/prune <h> --confirm=<h>` | Its stopwords and counts deleted with its rules (BR-6) |
-*Success criterion: stopwords move between environments like rules, and old files keep working.*
+| 1 | Export a collection picking `<prefix>_words`; export one picking none | `stopwords: {set, locale, words}`, words alphabetical; `stopwords: null` |
+| 2 | Delete the set on the server; import the first file into a collection picking none | Set created from the file; picked |
+| 3 | Change the set's words on the server; import the file again | Words left as the server has them; a line says they differ from the file's; picked |
+| 4 | Import a 1.1 file (no key) into a collection with a pick; then a file with `stopwords: null` | Pick unchanged; then none |
+| 5 | Import a file whose set has "care home" and is missing on the server | Refused whole; nothing created, pick unchanged |
+| 6 | Undeclare the collection; `rules/prune <h> --confirm=<h>` | Its pick and counts deleted with its rules; the set still on the server (BR-6) |
+| 7 | `rules/adopt <h> --stopword-set=x` | Unknown option (the option is gone) |
+*Success criterion: a pick moves between environments with its set, never overwrites a shared set, and old files keep working.*
 
 **TS-10 - Insights rules repair themselves** - *covers BR-24, BR-25* - integration (console)
 
@@ -397,13 +453,25 @@ browser pass (task 5.1).
 
 *Success criterion: only commands write to Typesense, and a missing insights rule never stops the figures.*
 
+**TS-11 - The shipped set and missing picks** - *covers AC-11, AC-12, BR-4, BR-5* - integration (console + web controller)
+
+| # | Step | Expected |
+|---|---|---|
+| 1 | Delete `common_en`; run `collections/apply` | `common_en` created, locale `en`, the 54 words; no collection picks it |
+| 2 | Add *please* to it on the screen; run apply again | 55 words; apply did not touch it |
+| 3 | Pick `<prefix>_words` for a collection; delete it from the screen | Refused, naming the collection; the set still there |
+| 4 | Delete `<prefix>_words` on the server by hand; run `collections/status`, `collections/apply`; open the utility and the collection's tab | Each says "missing: every search on <c> fails…"; apply exits 1 |
+| 5 | Pick `common_en`; delete it by hand; run apply | Recreated first; exit 0 |
+
+*Success criterion: the shipped set is always there unless deliberately deleted, never overwritten, and a pick that would break search is refused or shouted about.*
+
 ### Negative and edge cases
 
 | # | Condition | Expected behaviour |
 |---|---|---|
-| TN-1 | A search made only of stopwords ("the") | No results. This is Typesense's behaviour, probed on 30.0, and the tab's help text says so |
+| TN-1 | A search made only of stopwords ("the") | No results. This is Typesense's behaviour, probed on 30.0, and the set form's help text says so |
 | TN-2 | A `DefineScopedKeyEvent` handler or caller sets `stopwords` | Ignored with a warning, like `filter_by` (BR-3) |
-| TN-3 | The stopwords set was deleted by hand on the server | State "missing". The next apply or save recreates it. A key naming the missing set: probe the search failure in 1.2 and record it in B3 |
+| TN-3 | A picked set was deleted outside the plugin (dashboard, another site) | Every search on the collection fails (probed 30.0). Status, apply, setup, utility and banner report it; apply exits 1; `common_en` is recreated (BR-4, BR-5, TS-11) |
 | TN-4 | `search.preset` names an undeclared preset | Reported by `getProblems()`. `searchConfig()` returns null with a warning |
 | TN-5 | Analytics off at the server (no flags) | Rules and events are accepted and nothing is recorded (probed 30.0). After updates on two days with no rows, Insights shows the BR-23 message |
 | TN-6 | Insights on for a collection, then off | Its rules are removed at apply. Its counts stay until pruned or aged out, and the tab shows "off" |
@@ -415,7 +483,10 @@ browser pass (task 5.1).
 | TN-12 | A search in `analytics.ignoreQueries` (default `*` and empty) | Never written to the counts table |
 | TN-13 | A declared analytics rule named `insights_popular` | Reported as a problem (BR-11) |
 | TN-14 | Typesense unreachable during the update | Exit 1 or job retry. No rows written for that collection. The previous day's figures still show |
-| TN-15 | Two editors add the same word at once | One row. The second save reports it already exists |
+| TN-15 | Two editors save the same set at once, or create the same new name | Typesense has no create-only call, so the later save wins whole. A create checks the name first (BR-2), so only a true race slips through; the screen then shows the set as saved last |
+| TN-22 | An editor edits a set another environment on the same server picks | Live there too, by design; the screen's notice says sets are shared (BR-1) |
+| TN-23 | A collection handled `stopwords` | Reported by `getProblems()`; the Stopwords screen keeps its address (BR-26) |
+| TN-24 | A pick names a set made outside the plugin, then the set's words change in the dashboard | The screen and searches use the server's words at once; nothing in Craft goes out of step |
 | TN-16 | Insights opened twice when the last update is 25 hours old | One update job queued, not two. The page renders from Craft at once (BR-13) |
 | TN-17 | Count rows 401 days old when the update runs | Deleted. Rows 399 days old are kept (BR-17) |
 | TN-19 | `craft up` with insights declared and no rules on the server | Nothing is written to Typesense; the rules appear at the next `collections/apply` or daily update (BR-24, BR-25) |
@@ -424,15 +495,17 @@ browser pass (task 5.1).
 
 ### Automated checks
 
-All of TS-1 to TS-10, TN-1 to TN-19 and TN-21 run in `composer check` (unit + integration), except TN-1's
+All of TS-1 to TS-11, TN-1 to TN-19 and TN-21 to TN-24 run in `composer check` (unit + integration), except TN-1's
 help text and the visual checks, which are the craft5 browser pass (B5 #4). BR-22 is enforced by the
 existing `TranslationsTest` and `ReadmeTest`. Test hooks the build adds:
 
 - `Insights::update(?string $handle, ?DateTimeInterface $today)`: an injectable day, so the period
   tests write D, D+1, D+8 without waiting.
 - `Insights::periodCounts(handle, kind, days, ?today)`: what the screen renders, asserted directly.
-- `TestCollections::deleteAll()` also deletes stopwords sets, presets and insights destinations
-  under the test prefix.
+- `TestCollections::deleteAll()` also deletes stopword sets, presets and insights destinations
+  under the test prefix, and recreates `common_en` if a test deleted it.
+- `data-ts-stopword-set="<name>"` on each set row and `data-ts-pick="<collection>"` on each
+  pick select.
 - `data-ts-insights-row` on each Insights row and `data-ts-action="add-synonym|add-rule"` on the
   buttons, for the browser pass and any later e2e suite.
 
@@ -441,8 +514,10 @@ existing `TranslationsTest` and `ReadmeTest`. Test hooks the build adds:
 | Journey | Why at risk |
 |---|---|
 | Scoped keys for existing sites | BR-3 and BR-10 add embedded parameters to every key. A key that grows parameters must still sign, and must still carry the filter and exclusions |
-| Rules and synonyms push and links | A third kind joins `Rules::KINDS`. Stopwords have no link key, so any loop over `LINK_KEYS` must not invent `stopword_sets`, or every collection version fails to build |
-| 1.1 export files | BR-5 adds a key. A 1.1 file must import unchanged |
+| Rules and synonyms push, links and state | Stopwords leave `Rules::KINDS` again (1.7), with `EMPTY_STOPWORD` and the stopwords branches. Rules and synonyms must push, link, report state and prune exactly as in 1.1, and nothing may invent `stopword_sets` in a schema |
+| 1.1 export files | BR-6 adds a key. A 1.1 file must import unchanged |
+| Upgrade from 1.1.0 with no pick | Every key embeds `stopwords: ''`, which names no set, so search works before the first `collections/apply` (the superseded build's upgrade trap is gone; task 1.8 proves it) |
+| Sites that ran the superseded 1.2 migrations (craft5) | The new migration drops `typesensesync_stopwords` and creates the picks table; schemaVersion moves on |
 | Declared analytics rules and counters | Insights add generated rules to the same diff and apply. Existing rules must not read as unmanaged or be removed |
 | The existing permission | `manageRules` holders must keep every screen they had, and the nav item must not disappear for them |
 | Upgrade from 1.1.0 | The new migration on a site with rules rows; schemaVersion 1.2.0 |
@@ -453,20 +528,30 @@ existing `TranslationsTest` and `ReadmeTest`. Test hooks the build adds:
 
 | Phase | What it delivers | Depends on |
 |---|---|---|
-| 1 | Stopwords: storage, a third kind in the rules service, the key embedding, CP tab, transfer | - |
+| 1 | Stopwords: storage, a third kind in the rules service, the key embedding, CP tab, transfer (tasks 1.1-1.5, **superseded**) | - |
+| 1R | Stopwords rework (spec 1.1): the picks table, sets held on the server, `common_en`, the key embedding the pick, the Stopwords screen, transfer | 1-5 built |
 | 2 | Presets: config, push and state, the key embedding | 1 (the same scoped-key code) |
 | 3 | Insights data: the config switch, generated rules, counts table, the update | - |
 | 4 | Insights screen, permission, prefilled forms | 1 (tab layout), 3 |
-| 5 | README, CHANGELOG 1.2.0, translations, store listing, craft5 browser pass | 1-4 |
+| 5 | README, CHANGELOG 1.2.0, translations, store listing, craft5 browser pass (5.1); the stopwords parts redone (5.2) | 1-4; 5.2 after 1R |
 
 Phase 1 goes first because it changes the scoped key, which is where every site's search can break,
 and phase 2 changes the same code straight after. Phase 3 can run in parallel with phases 1 and 2,
 but is built after them so a single session never has two changes to the key and the rules service
 in flight at once.
 
+**Phase 1R (spec 1.1, 6 Nov 2026).** Sam changed the stopwords model after the 5.1 browser pass
+(Appendix A #4): sets are the server's, global, and each collection picks one or none. Tasks 1.1-1.5
+built one set per collection, owned and stored by the plugin. Their ticks and as-built notes stay as
+history; **their probes and traps still hold** (an empty set is refused, a missing set fails every
+search, words read back folded, typesense-php 6's stopwords API, the TN-10 escaping), while their
+machinery (the words table, `KIND_STOPWORDS`, `EMPTY_STOPWORD`, the per-collection tab, adopt) is
+removed by 1.6-1.10. Build 1R in order: 1.6 storage, 1.7 the service, 1.8 the key (the risky one),
+1.9 the screen, 1.10 transfer, then 5.2. 1.2.0 is not tagged until 5.2 is done.
+
 ### Tasks
 
-- [x] **1.1 Stopwords storage** - `src/migrations/Install.php` (third table + the counts table),
+- [x] **1.1 Stopwords storage** *(superseded by 1.6-1.10, spec 1.1)* - `src/migrations/Install.php` (third table + the counts table),
       `src/migrations/m261105_000000_insights.php`, `src/records/StopwordRecord.php`,
       `src/records/SearchCountRecord.php`, `src/models/Stopword.php`, schemaVersion 1.2.0
       Rules: BR-2, BR-7 · Verify: B5 #1 (model validation, MigrationsTest upgrade from 1.1.0)
@@ -487,7 +572,7 @@ in flight at once.
       `tests/unit/models/StopwordTest.php` (7, TS-2 steps 1-2 + the TN-15 key), `MigrationsTest`
       (install, uninstall drops four, upgrade from 1.1.0 with a rule kept + both unique keys, no revert).
       B5 #1 green on 8.2 + 8.4: 285 unit + 162 integration; #2 no output; #3 valid.
-- [x] **1.2 Stopwords in the rules service** - `src/services/Rules.php` (`KIND_STOPWORDS`, kept out
+- [x] **1.2 Stopwords in the rules service** *(superseded by 1.6-1.10, spec 1.1)* - `src/services/Rules.php` (`KIND_STOPWORDS`, kept out
       of `LINK_KEYS`; desiredSet, push, liveSet, deleteSet, state, orphans, prune), `jobs/PushRules.php`.
       First probe on 30.0: an empty stopwords PUT, a key naming the set after it was deleted, the
       `typesense-php` 6 `stopwords` API. Record the results in the profile's Traps
@@ -518,7 +603,7 @@ in flight at once.
       `CollectionsTest`'s scripted requests the stopwords set's GET (and PUT when missing). 3 new strings.
       **Mutation-checked:** pushing `[]` for an empty list fails the suite at the first apply.
       B5 #1 green on 8.2 + 8.4: 287 unit + 167 integration; #2 no output; #3 valid.
-- [x] **1.3 Stopwords in every key** - `src/services/Search.php` (`RESERVED_PARAMS`, `scopedKeyParams()`),
+- [x] **1.3 Stopwords in every key** *(superseded by 1.6-1.10, spec 1.1)* - `src/services/Search.php` (`RESERVED_PARAMS`, `scopedKeyParams()`),
       `src/services/Collections.php` (ensureSets before create)
       Rules: BR-3 · Verify: B5 #1, TS-1, TN-2, regression rows 1-2
       *As built (5 Nov 2026):* `scopedKeyParams()` embeds `stopwords` = `Rules::setName($handle,
@@ -543,7 +628,7 @@ in flight at once.
       the embed fails both unit tests and TS-1. B5 #1 green on 8.2 + 8.4: 288 unit + 168 integration
       (one 8.2 run had a `UtilityTest` timeout error that passed alone and on a full re-run); #2 no
       output; #3 valid.
-- [x] **1.4 Stopwords tab** - `src/controllers/StopwordsController.php`, `src/templates/stopwords/_index.twig`,
+- [x] **1.4 Stopwords tab** *(superseded by 1.6-1.10, spec 1.1)* - `src/controllers/StopwordsController.php`, `src/templates/stopwords/_index.twig`,
       `_section/layout.twig` + `_section/index.twig` (tab, count column), URL rule in `TypesenseSync.php`
       Rules: BR-1, BR-2 · Verify: B5 #1, TS-2, TN-15
       *As built (5 Nov 2026):* `StopwordsController` extends `SectionController` (kind
@@ -573,7 +658,7 @@ in flight at once.
       Traps, Tooling: a committed cross-connection race cannot run under the suite's
       transaction); the one-row half is the unique key, `StopwordTest` (1.1).
       B5 #1 green on 8.2 + 8.4: 288 unit + 175 integration; #2 no output; #3 valid.
-- [x] **1.5 Stopwords transfer and console** - `src/services/RulesTransfer.php` (export, read, import,
+- [x] **1.5 Stopwords transfer and console** *(superseded by 1.6-1.10, spec 1.1)* - `src/services/RulesTransfer.php` (export, read, import,
       adopt), `src/console/controllers/RulesController.php` (`--stopword-set`, prune counts),
       `CollectionsController` / `SetupController` state lines, utility rows
       Rules: BR-4, BR-5, BR-6 · Verify: B5 #1, TS-9, regression row 3
@@ -910,6 +995,67 @@ in flight at once.
       line uses Craft's short date ("06/11/2026, 09:43") beside the states' "6 Nov 2026".
       B5 #1 green on 8.2 + 8.4: 315 unit + 213 integration; #2 no output; #3 valid.
 
+**Phase 1R - stopwords rework (spec 1.1)**
+
+- [ ] **1.6 Probes and storage** - first probe 30.0 and record each result in the profile's Traps:
+      (a) a scoped key embedding `stopwords: ''` - does it search normally, ignore no words, and
+      shut out a request's `stopwords=<set>`? (b) does `locale` round-trip on PUT and GET, and what
+      does `getAll()` return per set (words included)? (c) does a PUT to an existing name replace it
+      whole (TN-15)? **If (a) fails** (refused, or the request still picks), embed nothing for
+      *none*, reword BR-3 to say a request may then pick a set for its own search alone, and tell
+      Sam before 1.8. Then: `src/migrations/Install.php` (`createTables()` makes the picks table
+      instead of the words table; `safeDown()` drops three), new
+      `src/migrations/m261106_000000_stopword_picks.php` (drops `typesensesync_stopwords` when
+      present, creates `typesensesync_stopwordpicks`), `src/records/StopwordPickRecord.php` replacing
+      `StopwordRecord.php`, new `src/models/StopwordSet.php` (name, locale, words; BR-2's validation,
+      the "already exists" check injectable), `src/models/Stopword.php` kept for `WORD_PATTERN`,
+      `normalise()` and `fold()`; schemaVersion 1.2.0.2
+      Rules: BR-2, BR-3 (the pick's storage), BR-7 · Verify: B5 #1, TS-2 at the model, `MigrationsTest`
+      (install; uninstall drops three; upgrade from 1.1.0; upgrade from the superseded 1.2.0.1 state
+      with word rows - table gone, picks table there)
+- [ ] **1.7 The stopwords service** - new `src/services/Stopwords.php` (component `stopwords`: the
+      server's sets, one set, save, delete refusing a picked set, the picks, `ensureShipped()`,
+      a collection's state none / set / missing, `COMMON_EN` with Appendix A #4's 54 words);
+      `src/services/Rules.php` loses `KIND_STOPWORDS` from `KINDS`, `EMPTY_STOPWORD` and every
+      stopwords branch (desiredSet, push, liveSet, deleteSet, state, word comparison, the row
+      methods), and `orphans()` / `prune()` report and delete the pick (never a set);
+      `src/jobs/PushRules.php`; `collections/apply` and `setup` call `ensureShipped()` first and exit 1
+      on a missing pick after it; `collections/status`, the utility and the section banner show the
+      pick and BR-5's message; `Settings::getProblems()` reports a collection handled `stopwords`
+      Rules: BR-1, BR-4, BR-5, BR-6 (prune), BR-26 · Verify: B5 #1, TS-11 steps 1, 2 (through the
+      service), 4, 5, TN-3, TN-23, regression row 2. Mutation-check BR-4: an apply that rewrites an
+      existing `common_en` must fail TS-11 step 2
+- [ ] **1.8 The pick in every key** - `src/services/Search.php` (`scopedKeyParams()` embeds the pick's
+      name or `''`, read from Craft only; `stopwords` stays in `RESERVED_PARAMS`). Decide on its own
+      merits whether 1.3's "a collection whose name resolves to nothing gets no key" still holds,
+      now that no per-collection set is named, and note it
+      Rules: BR-3 · Verify: B5 #1, TS-1, TN-2, regression rows 1 and 4 (a 1.1.0-state site with no
+      pick searches before any apply). Mutation-check BR-3: dropping the embed, or embedding only
+      when a set is picked, must fail TS-1
+- [ ] **1.9 The Stopwords screen** - `src/controllers/StopwordsController.php` rewritten as a section
+      screen with no collection (index, edit, save, delete, save-picks; `manageRules` on every
+      action), `src/templates/stopwords/_index.twig` (notice, Sets, Collections) and new
+      `stopwords/_edit.twig`; URL rules in `TypesenseSync.php` registered before the collection rule
+      (BR-26) and the per-collection `stopwords` rule removed; a *Collections* / *Stopwords* subnav on
+      `sectionNavItem()`; `_section/layout.twig` loses the tab; `_section/index.twig`'s Stopwords
+      column shows the pick; words in the textarea encoded as 4.2's TN-10 fix does; translations.
+      craft5: delete the three `<alias>_stopwords` sets the superseded build pushed, run the migration
+      Rules: BR-1, BR-2, BR-5, BR-20, BR-21, BR-26 · Verify: B5 #1, TS-2, TS-3, TS-7, TS-8 step 4,
+      TS-11 steps 2-3, TN-15, TN-22, TN-24
+- [ ] **1.10 Transfer and console** - `src/services/RulesTransfer.php` (export `stopwords` as
+      `null` or `{set, locale, words}`; read and import per BR-6; adopt's stopwords option and its
+      strings removed), `src/console/controllers/RulesController.php` (`--stopword-set` gone; import
+      and prune wording), the utility's orphans line
+      Rules: BR-6 · Verify: B5 #1, TS-9, regression row 3
+- [ ] **5.2 Release, stopwords redone** - README *Stopwords* rewritten (sets are the server's and
+      shared, `common_en`, the pick and its *none* default, the missing-pick failure and apply's exit
+      1, the screen's address); *On every deploy* loses the 1.1 → 1.2 upgrade trap unless 1.6's probe
+      fell back; *Uninstalling* says the sets, `common_en` included, stay and how to delete one; the
+      console table loses `--stopword-set`. CHANGELOG `1.2.0` loses its IMPORTANT trap note and
+      describes the global sets. Store listing's stopwords text and screenshot. craft5 browser pass,
+      the B5 #4 stopwords items, recorded per item here
+      Rules: BR-7, BR-22 · Verify: B5 #1-#4
+
 ---
 
 # Appendix A - Open questions
@@ -917,7 +1063,7 @@ in flight at once.
 | # | Question | Owner | State |
 |---|---|---|---|
 | 3 | Is 1,000 the right default for `analytics.insightsLimit`? A higher limit means more exact long-tail figures and a larger destination | Sam | Open - not blocking (configurable) |
-| 4 | **Stopwords are global sets, not one per collection (Sam, 6 Nov 2026, after the 5.1 browser pass). 1.2.0 is NOT tagged until §1-§8 are revised and phase 1 rebuilt.** Typesense's model: a set is a cluster-level object (id, words, locale) and a search names one. Decided: (a) one global **Stopwords** screen under Typesense lists, creates, edits and deletes sets (id, words, locale), replacing the per-collection tab; (b) **each collection picks one set** for its keys (every scoped key still embeds exactly one, BR-3 kept); (c) **the plugin ships `common_en`** - locale `en`, the words of the Typesense Cloud dashboard's set: than, a, this, had, have, there, from, of, so, then, which, they, can, i, were, has, with, do, you, that, the, as, an, was, who, be, what, by, in, we, is, your, been, will, where, are, on, these, if, but, and, into, at, our, or, to, them, it, when, its, for, out, their, how - and creates it when the server has none (lll's Cloud cluster, 30.2, had no sets at all on 6 Nov, so Cloud does not provide it everywhere). **Assumed, to confirm in the revision:** a collection uses `common_en` until another is picked; sets made outside the plugin are listed read-only and can be picked. Touches BR-1 to BR-6, TS-1 to TS-3 and TS-9, tasks 1.1, 1.3, 1.4, 1.5, the README Stopwords section and the CHANGELOG. | Sam | Decided - spec revision owed |
+| 4 | **Stopwords are global sets, not one per collection (Sam, 6 Nov 2026, after the 5.1 browser pass). 1.2.0 is NOT tagged until §1-§8 are revised and phase 1 rebuilt.** Typesense's model: a set is a cluster-level object (id, words, locale) and a search names one. Decided: (a) one global **Stopwords** screen under Typesense lists, creates, edits and deletes sets (id, words, locale), replacing the per-collection tab; (b) **each collection picks one set** for its keys (every scoped key still embeds exactly one, BR-3 kept); (c) **the plugin ships `common_en`** - locale `en`, the words of the Typesense Cloud dashboard's set: than, a, this, had, have, there, from, of, so, then, which, they, can, i, were, has, with, do, you, that, the, as, an, was, who, be, what, by, in, we, is, your, been, will, where, are, on, these, if, but, and, into, at, our, or, to, them, it, when, its, for, out, their, how - and creates it when the server has none (lll's Cloud cluster, 30.2, had no sets at all on 6 Nov, so Cloud does not provide it everywhere). **Confirmed by Sam on 6 Nov, overturning both assumptions:** (d) a collection uses **no set until one is picked** (not `common_en`); (e) sets made outside the plugin are listed, **editable and deletable** as well as pickable. (e) makes the server the one store for words, so Craft keeps only the pick (§4, BR-1). | Sam | Closed - revised in 1.1 (BR-1 to BR-6, BR-26, phase 1R) |
 
 **Assumptions**
 
@@ -927,8 +1073,12 @@ in flight at once.
 - Insights count searches made through the plugin's scoped keys and any other search key on the
   collection alike. Typesense does not tell them apart.
 - 400 days' retention suits a year-on-year look and is short enough for a privacy notice.
-- Stopwords need no locale setting in 1.2: Typesense's default word splitting suits the English sites
-  in view.
+- A set's locale is Typesense's own field, typed by the editor and passed through; the plugin ships
+  only the English `common_en`.
+- `common_en` is recreated whenever the server has no set of that name, so deleting it holds only
+  until the next apply. A site that never wants it simply never picks it.
+- A missing pick fails the deploy's `collections/apply` (BR-5): a broken search is worse than a red
+  deploy.
 - Typesense counts a search once the visitor pauses typing (about four seconds), and merges repeats
   from one visitor. Probed on 30.0: six searches, some repeated, from one address gave one count per
   term. Counts are therefore visits that searched, not keystrokes.
@@ -939,7 +1089,9 @@ in flight at once.
 
 ## B1. Before writing anything
 
-Read `_PROFILE.typesense-sync.md` whole. Read the rules spec's as-built notes under tasks 1.1, 1.2,
+Read `_PROFILE.typesense-sync.md` whole. **For phase 1R, read §8's Phase 1R paragraph and the
+as-built notes under 1.1-1.5 first:** their machinery is being removed, but their probes and traps
+are why BR-1 to BR-5 read as they do. Read the rules spec's as-built notes under tasks 1.1, 1.2,
 2.1, 2.2, 3.1, 4.1 and 4.2 (`2026-10-29-typesense-rules.md` §8). Stopwords are built as a third kind
 of the machinery those notes describe, and the notes hold its traps.
 
@@ -965,7 +1117,14 @@ of the machinery those notes describe, and the notes hold its traps.
    (`ANALYTICS_KEYS` :35, `getProblems()` ~:652).
 9. `src/TypesenseSync.php` - permission :71/:136, URL rules :151-162, `sectionNavItem()` :175.
 10. `vendor/typesense/typesense-php/src/` - the stopwords and presets classes (confirm the names in 1.2).
-11. Tests: `tests/integration/RulesTest.php`, `RulesConsoleTest.php`, `UtilityTest.php` (web-controller
+11. **Phase 1R:** the superseded stopwords code, every piece of which 1.6-1.10 removes or rewrites -
+    `src/models/Stopword.php`, `src/records/StopwordRecord.php`, `src/controllers/StopwordsController.php`,
+    `src/templates/stopwords/_index.twig`; `Rules.php` (22 stopwords references), `RulesTransfer.php`
+    (9), the console `RulesController.php` (8), `Install.php` (5), `Search.php` (1); `_section/layout.twig`,
+    `_section/index.twig`, `_utility.twig`, `SectionController.php`, the console `CollectionsController.php`
+    and `SetupController.php`; the CP URL rules at `TypesenseSync.php` :175-190 (the collection
+    rule `$base` that BR-26's rules must precede).
+12. Tests: `tests/integration/RulesTest.php`, `RulesConsoleTest.php`, `UtilityTest.php` (web-controller
     pattern), the analytics tests (the flush pattern), `tests/Support/TestCollections.php`.
 
 ## B3. Guardrails
@@ -975,11 +1134,18 @@ of the machinery those notes describe, and the notes hold its traps.
   updated"), so every apply would fail (probed 5 Nov 2026).
 - **Do not accept a phrase as a stopword** - Typesense splits "Care Home" into *care* and *home*
   and drops both from every search, which is not what the editor meant (probed 5 Nov 2026).
-- **Do not let the stopwords set go missing, or push it empty** - a search or key naming a stopwords
-  set that does not exist fails outright ("Could not find the stopword set named `<name>`."), every
-  search on the collection, not only ones with a stopword; and 30.0 refuses `stopwords: []`
-  ("Parameter `stopwords` is empty"). An empty list is pushed as `Rules::EMPTY_STOPWORD`, and
-  `ensureSets()` makes the set before every build (probed 5 Nov 2026, TN-3).
+- **Do not let a picked set go missing quietly, or push a set empty** - a search or key naming a
+  stopwords set that does not exist fails outright ("Could not find the stopword set named `<name>`."),
+  every search on the collection, not only ones with a stopword; and 30.0 refuses `stopwords: []`
+  ("Parameter `stopwords` is empty"). Refuse deleting a picked set, refuse an empty set, report a
+  missing pick and fail apply on it (BR-5; probed 5 Nov 2026, TN-3). No placeholder word any more.
+- **Do not keep a copy of a set's words in Craft, or push a set from Craft on apply** - the server
+  is the one store (BR-1); a copy would overwrite edits made in the dashboard or by another
+  environment on the same cluster. The one exception is creating a missing `common_en`.
+- **Do not overwrite an existing `common_en`** - an editor may have changed it, for every site on
+  the server (BR-4).
+- **Do not prefix or rename a set per environment** - a set's name is what the editor typed, and it
+  is the same set everywhere the server is used.
 - **Do not let a caller or event handler set `stopwords` or `preset` around the plugin** - the
   browser could then switch stopwords off, or name another collection's preset.
 - **Do not compute a period from `total`** - Typesense restarts a search's count when it drops off
@@ -988,20 +1154,23 @@ of the machinery those notes describe, and the notes hold its traps.
   every visitor's search terms. Admin key, server side.
 - **Do not run the update inside a CP request** - a large destination read would hang the page.
   The page queues the job and renders from Craft.
-- **Do not delete a preset, stopwords set or analytics rule the plugin does not own** - only the
-  `<alias>_…` names it declares. Anything else under the prefix is listed, never removed.
+- **Do not delete a preset or analytics rule the plugin does not own** - only the `<alias>_…` names
+  it declares. Anything else under the prefix is listed, never removed. **Stopword sets are deleted
+  only by an editor on the Stopwords screen**, never by apply, prune or uninstall.
 - **Do not hook `craft up`** - it runs on every developer's machine and in CI too, so it would write to
   a cluster other environments share; setup stays an explicit command (BR-24).
 - **Do not name St Monica or any site in `src/`** - B5 #2 fails.
 
 ## B4. Definition of done
 
-- [x] Every AC in §7 passes; TS-1 to TS-10, TN-1 to TN-19 and TN-21 automated where §7 says so
-- [x] Every BR in §5 is enforced; BR-3, BR-14 and BR-20 are mutation-checked
-- [x] The test hooks in §7 exist
-- [x] The regression checks in §7 pass, including the upgrade from 1.1.0
-- [x] B5 runs clean on PHP 8.2 and 8.4
-- [x] The craft5 browser pass (B5 #4) is recorded in task 5.1's line
+Re-opened by the 1.1 revision (6 Nov 2026); the insights and presets halves were met in 1.0.
+
+- [ ] Every AC in §7 passes; TS-1 to TS-11, TN-1 to TN-19 and TN-21 to TN-24 automated where §7 says so
+- [ ] Every BR in §5 is enforced; BR-3, BR-4, BR-14 and BR-20 are mutation-checked
+- [ ] The test hooks in §7 exist
+- [ ] The regression checks in §7 pass, including the upgrade from 1.1.0 and from the superseded 1.2 state
+- [ ] B5 runs clean on PHP 8.2 and 8.4
+- [ ] The craft5 browser pass (B5 #4) is recorded in task 5.1's line, and its stopwords items again in 5.2's
 
 ## B5. Verification
 
@@ -1019,15 +1188,17 @@ grep -rniE 'members|marketplace|lll|legacy|goodStanding|companies|Features::|mon
 docker compose run --rm php composer validate --strict --no-plugins
 # expect: "./composer.json is valid"
 
-# 4. CP browser pass in craft5 (manual) - Stopwords tab add/refuse/delete and empty state; a front-end
-#    search ignoring a stopword; Insights 7/30/90 with fixture counts, Add synonym + Add rule prefills
-#    and the status after save; the view-only user's tabs; all three Insights empty states.
-#    Record pass/fail per item in task 5.1.
+# 4. CP browser pass in craft5 (manual) - the Stopwords screen: the shared-server notice, common_en
+#    listed, new set / edit / refuse / delete, delete refused for a picked set, picks saved; a
+#    front-end search ignoring the picked set's words, and not with none picked; Insights 7/30/90
+#    with fixture counts, Add synonym + Add rule prefills and the status after save; the view-only
+#    user's tabs and no Stopwords link; all three Insights empty states.
+#    Record pass/fail per item in task 5.1 (insights) and 5.2 (stopwords).
 ```
 
 | AC | Verified by |
 |---|---|
-| AC-1, 2, 3, 4, 10 | B5 #1 |
+| AC-1, 2, 3, 4, 10, 11, 12 | B5 #1 |
 | AC-5, 6, 7, 8, 9 | B5 #1 and #4 |
 
 ## B6. Out of bounds
@@ -1042,6 +1213,7 @@ docker compose run --rm php composer validate --strict --no-plugins
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-11-06 | 1.1 | Appendix A #4 revised in: stopword sets are the Typesense server's, global and shared; one Stopwords screen lists, creates, edits and deletes every set, including ones made outside the plugin (Sam: editable, not read-only); each collection picks one set **or none, none by default** (Sam: not `common_en`); the plugin ships `common_en` and creates it when missing. Craft keeps only the pick (§4 picks table replaces the words table). §1-§3, BR-1 to BR-7, BR-20, BR-26 new, §6, AC-1-3, AC-10-12, TS-1-3, TS-7-9, TS-11 new, TN-3, TN-15, TN-22-24 new, regression rows; phase 1R tasks 1.6-1.10 and 5.2; 1.1-1.5 superseded; B1-B5. Status back to draft for approval | Claude, with Sam Birch |
 | 2026-11-06 | 1.0.4 | Task 4.2: §3 and TS-8 step 3 split "no figures yet" into before any update ("after two daily updates") and after the starting point ("after the next daily update"), since before an update there is no start date to name | Claude |
 | 2026-11-05 | 1.0.3 | Task 3.2: §4 gains `typesensesync_insightsupdates` (an update that finds nothing leaves no counts, yet BR-13, BR-14 and BR-23 need to know it ran); BR-7 and TN-18 say three tables | Claude |
 | 2026-11-05 | 1.0.2 | Task 1.5 probe: 30.0 reads a stopwords set back split, stripped of punctuation and folded to ASCII, so TS-9 step 4's phrase arrives as two words; step 4 reworded, stopwords compared as Typesense folds them (BR-4) | Claude |
