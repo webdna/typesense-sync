@@ -590,4 +590,6 @@ return [
     'Collection "{collection}" declares the field "{field}" in its schema, which the plugin keeps for searching by meaning; rename it.' => 'Collection "{collection}" declares the field "{field}" in its schema, which the plugin keeps for searching by meaning; rename it.',
     'Collection "{collection}" reads its meaning from "{field}" in "semantic.from", which is not one of its fields.' => 'Collection "{collection}" reads its meaning from "{field}" in "semantic.from", which is not one of its fields.',
     'Collection "{collection}" reads its meaning from "{field}" in "semantic.from", a {type} field; meaning is read from string or string[] fields only.' => 'Collection "{collection}" reads its meaning from "{field}" in "semantic.from", a {type} field; meaning is read from string or string[] fields only.',
+    'meaning field added' => 'meaning field added',
+    'meaning settings changed ({changes})' => 'meaning settings changed ({changes})',
 ];

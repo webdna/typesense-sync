@@ -1183,6 +1183,13 @@ class Settings extends Model
             }
         }
 
+        // A meaning field (BR-5): what the server fills in is dropped, and `embed` keeps only
+        // what is compared, never `api_key`.
+        if (array_key_exists('embed', $field)) {
+            unset($field['num_dim'], $field['hnsw_params'], $field['vec_dist']);
+            $field['embed'] = SemanticConfig::comparableEmbed($field['embed']);
+        }
+
         ksort($field);
 
         return $field;

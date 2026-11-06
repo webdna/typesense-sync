@@ -48,6 +48,17 @@ class SemanticConfig extends Model
     public const DEFAULT_WEIGHT = 0.3;
 
     /**
+     * The `model_config` keys a live meaning field is compared on (BR-5), each with the
+     * `semantic` key that sets it. `api_key` is never among them.
+     */
+    private const COMPARED_MODEL_CONFIG = [
+        'model_name' => 'model',
+        'url' => 'url',
+        'indexing_prefix' => 'indexingPrefix',
+        'query_prefix' => 'queryPrefix',
+    ];
+
+    /**
      * What an `$ENV` reference looks like. A provider key must be one (BR-3).
      */
     private const ENV_REFERENCE = '/^\$[A-Za-z_][A-Za-z0-9_]*$/';
@@ -241,6 +252,94 @@ class SemanticConfig extends Model
         $tuned = Semantic::THRESHOLDS;
 
         return $this->isBuiltIn() ? ($tuned[$this->model] ?? null) : null;
+    }
+
+    /**
+     * The meaning field as the schema sends it (BR-2): Typesense fills it from the `from` fields.
+     * It carries the resolved provider key, so it is for the server only: never print it (BR-4).
+     * No `num_dim`: the server sets the model's own (P1).
+     *
+     * @return array{name: string, type: string, embed: array{from: string[], model_config: array<string, string>}}
+     */
+    public function fieldDefinition(): array
+    {
+        $modelConfig = ['model_name' => $this->model];
+
+        if ($this->isProvider()) {
+            $modelConfig['api_key'] = $this->getApiKey();
+
+            if (($url = $this->getUrl()) !== null) {
+                $modelConfig['url'] = $url;
+            }
+        }
+
+        // An empty prefix is none (BR-5), so it is not sent.
+        if ($this->indexingPrefix !== null && $this->indexingPrefix !== '') {
+            $modelConfig['indexing_prefix'] = $this->indexingPrefix;
+        }
+
+        if ($this->queryPrefix !== null && $this->queryPrefix !== '') {
+            $modelConfig['query_prefix'] = $this->queryPrefix;
+        }
+
+        return [
+            'name' => self::FIELD,
+            'type' => 'float[]',
+            'embed' => ['from' => $this->from, 'model_config' => $modelConfig],
+        ];
+    }
+
+    /**
+     * An `embed` declaration, declared or retrieved, reduced to what is compared (BR-5): `from`
+     * in order, and the model's name, address and prefixes, keys sorted. Never `api_key`: the
+     * server reads it back masked, so it would never compare equal. An empty prefix is none.
+     *
+     * @return array{from: list<string>, model_config: array<string, string>}
+     */
+    public static function comparableEmbed(mixed $embed): array
+    {
+        $embed = is_array($embed) ? $embed : [];
+        $from = is_array($embed['from'] ?? null) ? $embed['from'] : [];
+        $declared = is_array($embed['model_config'] ?? null) ? $embed['model_config'] : [];
+        $modelConfig = [];
+
+        foreach (array_keys(self::COMPARED_MODEL_CONFIG) as $key) {
+            $value = $declared[$key] ?? null;
+
+            if (is_scalar($value) && (string)$value !== '') {
+                $modelConfig[$key] = (string)$value;
+            }
+        }
+
+        return [
+            'from' => array_values(array_map('strval', array_filter($from, 'is_scalar'))),
+            'model_config' => $modelConfig,
+        ];
+    }
+
+    /**
+     * What a difference in a comparable `embed` is called in a BR-6 reason: the `semantic` keys
+     * that would change it, in KEYS order.
+     *
+     * @param array<string, mixed> $from
+     * @param array<string, mixed> $to
+     * @return list<string>
+     */
+    public static function embedChanges(array $from, array $to): array
+    {
+        $changes = [];
+
+        if (($from['from'] ?? null) !== ($to['from'] ?? null)) {
+            $changes[] = 'from';
+        }
+
+        foreach (self::COMPARED_MODEL_CONFIG as $key => $configKey) {
+            if (($from['model_config'][$key] ?? null) !== ($to['model_config'][$key] ?? null)) {
+                $changes[] = $configKey;
+            }
+        }
+
+        return $changes;
     }
 
     /**

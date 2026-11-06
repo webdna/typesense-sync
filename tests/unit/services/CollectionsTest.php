@@ -38,6 +38,7 @@ class CollectionsTest extends Unit
 
     protected function _after(): void
     {
+        unset($_SERVER['TS_UNIT_EMBED_KEY']);
         $this->plugin->targets->setSettings(null);
         $this->plugin->set('client', $this->originalClient);
     }
@@ -465,7 +466,195 @@ class CollectionsTest extends Unit
         $this->assertSame([], $this->http->history);
     }
 
+    // Meaning (semantic search BR-2, BR-5, BR-6) ---------------------------------------------------
+
+    public function testASemanticCollectionGetsTheMeaningFieldLastAsTheServerTakesIt(): void
+    {
+        $_SERVER['TS_UNIT_EMBED_KEY'] = 'sk-unit-secret-1234';
+        $this->useSettings($this->settings(['semantic' => [
+            'from' => ['title', 'url'],
+            'model' => 'openai/text-embedding-3-small',
+            'apiKey' => '$TS_UNIT_EMBED_KEY',
+            'url' => 'http://embedder:8000',
+            'indexingPrefix' => 'passage: ',
+            'queryPrefix' => '',
+        ]]));
+
+        $fields = $this->collections()->getDesiredFields('content');
+
+        $this->assertSame(['startDate', 'title', 'url', 'embedding'], $this->names($fields), 'after the fields it reads');
+        $this->assertSame([
+            'name' => 'embedding',
+            'type' => 'float[]',
+            'embed' => [
+                'from' => ['title', 'url'],
+                'model_config' => [
+                    'model_name' => 'openai/text-embedding-3-small',
+                    'api_key' => 'sk-unit-secret-1234',
+                    'url' => 'http://embedder:8000',
+                    'indexing_prefix' => 'passage: ',
+                ],
+            ],
+        ], $fields[3], 'the key resolved for the server; no num_dim; an empty prefix not sent');
+    }
+
+    public function testABuiltInModelSendsNoKeyOrAddress(): void
+    {
+        $this->useSettings($this->settings(['semantic' => ['from' => ['title'], 'model' => 'ts/all-MiniLM-L12-v2']]));
+
+        $fields = $this->byName($this->collections()->getDesiredFields('content'));
+
+        $this->assertSame(['model_name' => 'ts/all-MiniLM-L12-v2'], $fields['embedding']['embed']['model_config']);
+    }
+
+    public function testACollectionNothingRoutesIntoHasNoMeaningFieldEither(): void
+    {
+        $this->useSettings($this->settings(['semantic' => ['from' => ['title'], 'model' => 'ts/all-MiniLM-L12-v2']], []));
+
+        $this->assertSame([], $this->collections()->getDesiredFields('content'));
+    }
+
+    public function testALiveMeaningFieldAsTypesenseReportsItIsUpToDate(): void
+    {
+        $_SERVER['TS_UNIT_EMBED_KEY'] = 'stub-key';
+        $this->useSettings($this->settings(['semantic' => $this->providerSemantic()]));
+        $this->respondLive($this->liveFields() + ['embedding' => $this->retrievedEmbedding()]);
+
+        $diff = $this->collections()->diff('content');
+
+        $this->assertTrue($diff['upToDate'], 'masked key, num_dim, hnsw_params, vec_dist and "" prefix are not differences: ' . json_encode($diff));
+        $this->assertFalse($diff['needsRecreate']);
+    }
+
+    public function testARotatedKeyAloneIsNotASchemaChange(): void
+    {
+        $_SERVER['TS_UNIT_EMBED_KEY'] = 'sk-a-completely-different-key';
+        $this->useSettings($this->settings(['semantic' => $this->providerSemantic()]));
+        $this->respondLive($this->liveFields() + ['embedding' => $this->retrievedEmbedding()]);
+
+        $this->assertTrue($this->collections()->diff('content')['upToDate'], 'BR-7 handles rotation; BR-5 cannot see it');
+    }
+
+    public function testAddingMeaningToALiveCollectionNeedsARecreateAndIsNeverAltered(): void
+    {
+        $this->useSettings($this->settings(['semantic' => ['from' => ['title'], 'model' => 'ts/all-MiniLM-L12-v2']]));
+        $this->respondLive($this->liveFields());
+
+        $diff = $this->collections()->diff('content');
+
+        $this->assertTrue($diff['needsRecreate']);
+        $this->assertSame(['meaning field added'], $diff['recreateReasons']);
+        $this->assertSame(['embedding'], $diff['added']);
+
+        $this->respondLive($this->liveFields());
+        $result = $this->collections()->apply('content');
+
+        $this->assertSame(Collections::ACTION_NEEDS_RECREATE, $result['action']);
+        $this->assertStringContainsString('meaning field added', $result['message']);
+        $this->assertNull($result['payload']);
+        $this->assertCount(4, $this->http->history, 'two reads per diff, nothing altered');
+    }
+
+    public function testALiveEmbeddingFieldWithoutEmbedIsAMeaningFieldAdded(): void
+    {
+        $this->useSettings($this->settings(['semantic' => ['from' => ['title'], 'model' => 'ts/all-MiniLM-L12-v2']]));
+        $this->respondLive($this->liveFields() + ['embedding' => ['num_dim' => 3] + $this->retrieved('embedding', 'float[]')]);
+
+        $diff = $this->collections()->diff('content');
+
+        $this->assertSame(['meaning field added'], $diff['recreateReasons'], 'a vector the site filled itself is not one the server computes');
+    }
+
+    public function testAChangedModelSourceOrPrefixNeedsARecreateNamingWhatChanged(): void
+    {
+        $_SERVER['TS_UNIT_EMBED_KEY'] = 'stub-key';
+        $this->useSettings($this->settings(['semantic' => [
+            'from' => ['url', 'title'],
+            'model' => 'openai/other-model',
+            'queryPrefix' => 'query: ',
+        ] + $this->providerSemantic()]));
+        $this->respondLive($this->liveFields() + ['embedding' => $this->retrievedEmbedding()]);
+
+        $diff = $this->collections()->diff('content');
+
+        $this->assertTrue($diff['needsRecreate']);
+        $this->assertSame(['meaning settings changed (from, model, queryPrefix)'], $diff['recreateReasons'], 'from order counts: Typesense joins them in it');
+    }
+
+    public function testAChangedAddressNeedsARecreate(): void
+    {
+        $_SERVER['TS_UNIT_EMBED_KEY'] = 'stub-key';
+        $this->useSettings($this->settings(['semantic' => ['url' => 'https://api.openai.com'] + $this->providerSemantic()]));
+        $this->respondLive($this->liveFields() + ['embedding' => $this->retrievedEmbedding()]);
+
+        $this->assertSame(['meaning settings changed (url)'], $this->collections()->diff('content')['recreateReasons']);
+    }
+
+    public function testRemovingMeaningIsAnAlterThatDropsTheField(): void
+    {
+        $this->respondLive($this->liveFields() + ['embedding' => $this->retrievedEmbedding()]);
+        $this->respond($this->json(['fields' => []]));
+
+        $result = $this->collections()->apply('content');
+
+        $this->assertSame(Collections::ACTION_ALTER, $result['action'], $result['message']);
+        $this->assertSame(['fields' => [['name' => 'embedding', 'drop' => true]]], $this->sent(2));
+        $this->assertFalse($result['reindex']);
+    }
+
+    public function testADeclaredAndARetrievedMeaningFieldCompareEqual(): void
+    {
+        $declared = ['name' => 'embedding', 'type' => 'float[]', 'embed' => ['from' => ['title'], 'model_config' => [
+            'model_name' => 'openai/text-embedding-3-small', 'api_key' => 'stub-key', 'url' => 'http://embedder:8000',
+        ]]];
+
+        // comparableField() is for two declarations (formatters), so only its embed handling is
+        // held against a retrieved field; normalise() compares the whole field.
+        $retrieved = Settings::comparableField($this->retrievedEmbedding());
+        $this->assertSame(Settings::comparableField($declared)['embed'], $retrieved['embed']);
+        $this->assertArrayNotHasKey('num_dim', $retrieved);
+        $this->assertArrayNotHasKey('hnsw_params', $retrieved);
+        $this->assertArrayNotHasKey('vec_dist', $retrieved);
+        $this->assertSame(Collections::normalise($declared), Collections::normalise($this->retrievedEmbedding()));
+        $this->assertArrayNotHasKey('api_key', Collections::normalise($declared)['embed']['model_config']);
+        $this->assertArrayNotHasKey('embed', Collections::normalise(['name' => 's', 'type' => 'string']), 'a word field compares as before');
+    }
+
     // Helpers -----------------------------------------------------------------------------------
+
+    /**
+     * The provider declaration retrievedEmbedding() was read back from.
+     *
+     * @return array<string, mixed>
+     */
+    private function providerSemantic(): array
+    {
+        return [
+            'from' => ['title'],
+            'model' => 'openai/text-embedding-3-small',
+            'apiKey' => '$TS_UNIT_EMBED_KEY',
+            'url' => 'http://embedder:8000',
+            'queryPrefix' => '',
+        ];
+    }
+
+    /**
+     * A meaning field exactly as Typesense 30.0 retrieved it (6 Nov 2026), model renamed:
+     * key masked, `num_dim`, `hnsw_params` and `vec_dist` filled in, `query_prefix` "" as sent.
+     *
+     * @return array<string, mixed>
+     */
+    private function retrievedEmbedding(): array
+    {
+        return [
+            'embed' => ['from' => ['title'], 'model_config' => [
+                'api_key' => 'stub-***', 'model_name' => 'openai/text-embedding-3-small', 'query_prefix' => '', 'url' => 'http://embedder:8000',
+            ]],
+            'hnsw_params' => ['M' => 16, 'ef_construction' => 200],
+            'num_dim' => 32,
+            'vec_dist' => 'cosine',
+        ] + $this->retrieved('embedding', 'float[]');
+    }
 
     /**
      * @param list<array<string, mixed>> $sources

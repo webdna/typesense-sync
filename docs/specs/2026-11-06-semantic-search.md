@@ -447,8 +447,28 @@ and 4 are independent and may run in either order.
       `src/services/Semantic.php`, empty until 6.1 and not registered as a component until 3.1. The
       README configuration reference has a `semantic` row (`ReadmeTest`); the full section is 6.2's.
       Tests: `SemanticConfigTest` (11) and eight in `SettingsTest`, with fixture `EmbeddingFormatter`.
-- [ ] **2.2 The generated field and its comparison** - `src/services/Collections.php` (`getDesiredFields`, `normalise`), `Settings::comparableField`
+- [x] **2.2 The generated field and its comparison** - `src/services/Collections.php` (`getDesiredFields`, `normalise`), `Settings::comparableField`
       Rules: BR-2, BR-5, BR-6 (reasons) - Verify: B5 #1, regression row 1
+      *As built (6 Nov):* `SemanticConfig::fieldDefinition()` is the field (`float[]`, `embed.from`,
+      `model_config` with `model_name`; `api_key` and `url` resolved for a provider model only; a
+      prefix sent only when non-empty; no `num_dim`). `getDesiredFields()` appends it **last**, after
+      the ksort, and only while something routes in. The comparison is one helper,
+      `SemanticConfig::comparableEmbed()` (`from` in order, `model_name` / `url` / `indexing_prefix` /
+      `query_prefix`, `""` = none, never `api_key`), used by both `normalise()` (a whitelist, so the
+      server's `num_dim` / `hnsw_params` / `vec_dist` already fall out) and `comparableField()` (which
+      unsets them). BR-6 is `diff()`'s `meaningReason()`: a desired `embed` field absent live, **or
+      live without `embed`** (a 1.2 site's own vector), is "meaning field added"; a difference is
+      "meaning settings changed (<keys>)", named by the `semantic` keys (`from, model, url,
+      indexingPrefix, queryPrefix`, KEYS order). The field stays in `added` / `changed` as well, so
+      status still lists it. Keyed on `embed`, not the name, so any embed field is never altered in.
+      Removing `semantic` is the existing alter (drop, no reindex). **Until 2.3 lands, `apply
+      --dry-run` prints a provider model's resolved key in the create payload**
+      (`CollectionsController.php:414`): 2.3 is next for that reason. Read-back fixture in the unit
+      test is 30.0's own (captured 6 Nov). Tests: 11 in unit `CollectionsTest`, 2 in integration
+      `CollectionsTest` (regression row 1 on 30.0 + the stub; adding refused and left unaltered;
+      removing alters). Mutations caught: comparing `api_key` (5 fail), no "added" reason (2),
+      `normalise()` ignoring `embed` (5). composer check green on 8.2 + 8.4 (unit 353, integration
+      232), Commerce 7.
 - [ ] **2.3 The scrubber** - new `src/helpers/Secrets.php`, wired into `Collections::failure()`, `Client::describeFailure()`, the console dry-run printers
       Rules: BR-4 - Verify: TN-5, TS-3 step 4
 - [ ] **3.1 The trial** - new `src/services/Semantic.php` (`trial()`), called from `apply()`, `recreate()`, `setup`

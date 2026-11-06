@@ -117,6 +117,63 @@ class CollectionsTest extends Unit
     }
 
     /**
+     * Semantic regression row 1: a meaning field the server built (key masked, num_dim and the
+     * rest filled in) reads back as up to date, through the stub embedder.
+     */
+    public function testAMeaningFieldReadsBackUpToDate(): void
+    {
+        $this->useSettings($this->settings(['semantic' => [
+            'from' => ['title'],
+            'model' => 'openai/stub-model',
+            'apiKey' => '$TYPESENSE_TEST_EMBED_KEY',
+            'url' => '$TYPESENSE_TEST_EMBEDDER_URL',
+            'queryPrefix' => '',
+        ]], [$this->source(NewsFormatter::class)]));
+
+        $result = $this->collections()->apply('content');
+        $this->assertSame(Collections::ACTION_CREATE, $result['action'], $result['message']);
+
+        $live = $this->admin->collections[$this->prefix . 'content_1']->retrieve();
+        $embedding = array_column($live['fields'], null, 'name')['embedding'];
+        $this->assertArrayHasKey('num_dim', $embedding, 'the server filled it in');
+        $this->assertNotSame(getenv('TYPESENSE_TEST_EMBED_KEY'), $embedding['embed']['model_config']['api_key'], 'read back masked');
+
+        $diff = $this->collections()->diff('content');
+        $this->assertTrue($diff['upToDate'], 'no phantom difference: ' . json_encode($diff));
+        $this->assertSame(Collections::ACTION_NONE, $this->collections()->apply('content')['action']);
+    }
+
+    /**
+     * BR-6 on the real server: adding meaning to a live collection is refused for a recreate and
+     * leaves the live schema alone; removing it again is an alter that drops the field.
+     */
+    public function testAddingMeaningNeedsARecreateAndRemovingItAlters(): void
+    {
+        $this->useSettings($this->settings(sources: [$this->source(NewsFormatter::class)]));
+        $this->collections()->apply('content');
+
+        $semantic = ['from' => ['title'], 'model' => 'openai/stub-model', 'apiKey' => '$TYPESENSE_TEST_EMBED_KEY', 'url' => '$TYPESENSE_TEST_EMBEDDER_URL'];
+        $this->useSettings($this->settings(['semantic' => $semantic], [$this->source(NewsFormatter::class)]));
+        $result = $this->collections()->apply('content');
+
+        $this->assertSame(Collections::ACTION_NEEDS_RECREATE, $result['action']);
+        $this->assertStringContainsString('meaning field added', $result['message']);
+        $names = array_column($this->admin->collections[$this->prefix . 'content_1']->retrieve()['fields'], 'name');
+        $this->assertNotContains('embedding', $names, 'never added by alter');
+
+        // Built whole (as a recreate will), then switched off: an alter that drops it.
+        TestCollections::deleteAll($this->admin, $this->prefix);
+        $this->collections()->apply('content');
+        $this->useSettings($this->settings(sources: [$this->source(NewsFormatter::class)]));
+        $result = $this->collections()->apply('content');
+
+        $this->assertSame(Collections::ACTION_ALTER, $result['action'], $result['message']);
+        $names = array_column($this->admin->collections[$this->prefix . 'content_1']->retrieve()['fields'], 'name');
+        $this->assertNotContains('embedding', $names);
+        $this->assertTrue($this->collections()->diff('content')['upToDate']);
+    }
+
+    /**
      * @param array<string, mixed> $content
      * @param list<array<string, mixed>>|null $sources
      * @param array<string, array<string, mixed>> $collections

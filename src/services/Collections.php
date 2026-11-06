@@ -13,6 +13,7 @@ use Typesense\Exceptions\ObjectNotFound;
 use webdna\typesensesync\errors\SyncException;
 use webdna\typesensesync\formatters\SchemaContext;
 use webdna\typesensesync\models\CollectionConfig;
+use webdna\typesensesync\models\SemanticConfig;
 use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\TypesenseSync;
 use yii\base\InvalidConfigException;
@@ -74,7 +75,9 @@ class Collections extends Component
 
     /**
      * The union of every routed formatter's schema, plus the collection's config extras, plus the
-     * field of each analytics counter rule on it that neither declares, sorted by field name.
+     * field of each analytics counter rule on it that neither declares, sorted by field name;
+     * then, on a collection declaring `semantic`, the meaning field, last (BR-2). That one holds
+     * the resolved provider key: never print what this returns unscrubbed (BR-4).
      *
      * @return array<int, array<string, mixed>>
      * @throws InvalidConfigException for an undeclared collection, or two formatters declaring
@@ -131,6 +134,13 @@ class Collections extends Component
         }
 
         ksort($fields);
+
+        // The meaning field goes last, after the fields it is read from (BR-2). Not while nothing
+        // routes here: it would be a collection of one field the server computes from nothing.
+        if ($fields !== [] && $config->semantic !== null) {
+            unset($fields[SemanticConfig::FIELD]);
+            $fields[SemanticConfig::FIELD] = $config->semantic->fieldDefinition();
+        }
 
         return array_values($fields);
     }
@@ -285,6 +295,13 @@ class Collections extends Component
                 'live' => $liveSorting === '' ? $none : $liveSorting,
                 'desired' => $desiredSorting === '' ? $none : $desiredSorting,
             ]);
+        }
+
+        // A meaning field is never added or changed by alter (BR-6); dropping one is an alter.
+        foreach ($desired as $name => $field) {
+            if (isset($field['embed']) && ($reason = self::meaningReason($field, $current[$name] ?? null)) !== null) {
+                $reasons[] = $reason;
+            }
         }
 
         if ($liveNested !== $config->enableNestedFields) {
@@ -929,7 +946,44 @@ class Collections extends Component
             $normalised['cascade_delete'] = (bool)($field['cascade_delete'] ?? true);
         }
 
+        // What the server fills into a meaning field (`num_dim`, `hnsw_params`, `vec_dist`) is
+        // left out with every other unlisted key; `api_key` is left out by comparableEmbed() (BR-5).
+        if (isset($field['embed'])) {
+            $normalised['embed'] = SemanticConfig::comparableEmbed($field['embed']);
+        }
+
         return $normalised;
+    }
+
+    /**
+     * Why a declared meaning field needs a rebuild against the live one (BR-6), or null when it
+     * does not. Both are normalised. Absent, or live without `embed`, is "meaning field added":
+     * never an alter, since a partly failed alter answers success and a re-added field reuses
+     * stale vectors (P1).
+     *
+     * @param array<string, mixed> $desired
+     * @param array<string, mixed>|null $live
+     */
+    private static function meaningReason(array $desired, ?array $live): ?string
+    {
+        if ($live === null || !isset($live['embed'])) {
+            return Craft::t('typesense-sync', 'meaning field added');
+        }
+
+        if ($desired === $live) {
+            return null;
+        }
+
+        $changes = SemanticConfig::embedChanges($live['embed'], $desired['embed']);
+
+        // The field's other options differing too: named as Typesense names them.
+        foreach (array_keys($desired + $live) as $key) {
+            if ($key !== 'embed' && ($desired[$key] ?? null) !== ($live[$key] ?? null)) {
+                $changes[] = (string)$key;
+            }
+        }
+
+        return Craft::t('typesense-sync', 'meaning settings changed ({changes})', ['changes' => implode(', ', $changes)]);
     }
 
     /**
