@@ -159,7 +159,7 @@
       {% endif %}
 
       {% if lastUpdated %}
-        <p class="light" data-ts-last-updated>{{ 'Figures last updated {date}. They are updated once a day.'|t('typesense-sync', {date: lastUpdated|datetime('short')}) }}</p>
+        <p class="light" data-ts-last-updated>{{ 'Figures last updated {date}. They are updated once a day.'|t('typesense-sync', {date: lastUpdated|date('medium') ~ ', ' ~ lastUpdated|time('short')}) }}</p>
       {% endif %}
       {% if queued %}
         <p class="light" data-ts-queued>{{ 'An update has been queued. Reload the page once it has run.'|t('typesense-sync') }}</p>

@@ -992,7 +992,9 @@ removed by 1.6-1.10. Build 1R in order: 1.6 storage, 1.7 the service, 1.8 the ke
       *unrecorded* ("No searches have been recorded since 4 Nov 2026. The Typesense server may
       not have search analytics switched on.") - PASS. *analytics-off* not driven (tested).
       **Copy notes for Sam:** "Down 50%" wraps in the narrow Change column; the "last updated"
-      line uses Craft's short date ("06/11/2026, 09:43") beside the states' "6 Nov 2026".
+      line uses Craft's short date ("06/11/2026, 09:43") beside the states' "6 Nov 2026". *Both resolved
+      with Sam on 6 Nov after 5.2:* the restyle (10553e4) had already made Change `nowrap`, so it
+      cannot wrap; the line now reads the long date and short time, "6 Nov 2026, 09:43".
       B5 #1 green on 8.2 + 8.4: 315 unit + 213 integration; #2 no output; #3 valid.
 
 **Phase 1R - stopwords rework (spec 1.1)**
