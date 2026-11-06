@@ -112,10 +112,11 @@ Requires Typesense 30.0 or later, self-hosted or Typesense Cloud.
 - [x] Price and renewal: $99, renewal $29 (Appendix A #1)
 - [ ] GitHub repo, Packagist and the developer account connected (Appendix A #2)
 - [x] Text reviewed and approved (Appendix A #3)
-- [ ] Screenshots taken (Appendix A #3)
+- [x] Screenshots taken (Appendix A #3): 1–5 on 19 Oct, in `_store-screenshots/shots/out/typesense-sync/`
 - [x] Icon approved (Appendix A #4)
 - [ ] `1.0.0` tagged with a matching `CHANGELOG.md` heading
-- [ ] 1.1.0: the rules paragraph, keywords and screenshots 6–7 reviewed (rules spec Appendix A #2)
+- [ ] 1.1.0: the rules paragraph and keywords reviewed (rules spec Appendix A #2)
+- [x] 1.1.0: screenshots 6–7 taken (6 Nov; rules from `_store-screenshots/seed/ts-rules.php`)
 - [ ] `1.1.0` tagged with a matching `CHANGELOG.md` heading
 - [x] 1.2.0: the insights paragraph, stopwords and presets lines and keywords reviewed (Sam, 6 Nov)
 - [x] 1.2.0: screenshots 8–9 taken (6 Nov, `_store-screenshots/shots/out/typesense-sync/08-insights.png`,
