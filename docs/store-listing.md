@@ -4,8 +4,9 @@
 19 Oct 2026 (spec Appendix A, #1, #3 and #4); the screenshots are still Sam's. Nothing here is
 published until Sam submits it. **1.1.0 (30 Oct 2026):** the *Rules and synonyms* paragraph, the
 keywords and screenshots 6–7 are new, drafted by Claude and not yet reviewed (rules spec Appendix A
-#2). **1.2.0 (6 Nov 2026):** the *Search insights* paragraph, the stopwords (rewritten for server-owned sets, 5.2) and presets lines, the
-keywords and screenshots 8–9 are new, drafted by Claude and not yet reviewed.
+#2). **1.2.0 (6 Nov 2026):** the *Search insights* paragraph, the stopwords (rewritten for
+server-owned sets, 5.2) and presets lines and the keywords are new, drafted by Claude and approved
+by Sam as written (6 Nov); screenshots 8–9 are still to take.
 
 ## Fields
 
@@ -70,8 +71,9 @@ separate permission lets someone see insights without changing anything. Only to
 term are kept, never who searched, for 400 days.
 
 Editors can also keep sets of **stopwords**, the words search ignores, and pick one set per
-collection, with no change to the site's code. A common English set ships with the plugin. Developers can name a collection's search settings once as **presets** in config,
-instead of repeating them in the page's JavaScript.
+collection, with no change to the site's code. A common English set ships with the plugin.
+Developers can name a collection's search settings once as **presets** in config, instead of
+repeating them in the page's JavaScript.
 
 ### Built in, off until you need it
 
@@ -114,5 +116,6 @@ Requires Typesense 30.0 or later, self-hosted or Typesense Cloud.
 - [ ] `1.0.0` tagged with a matching `CHANGELOG.md` heading
 - [ ] 1.1.0: the rules paragraph, keywords and screenshots 6–7 reviewed (rules spec Appendix A #2)
 - [ ] `1.1.0` tagged with a matching `CHANGELOG.md` heading
-- [ ] 1.2.0: the insights paragraph, keywords and screenshots 8–9 reviewed
+- [x] 1.2.0: the insights paragraph, stopwords and presets lines and keywords reviewed (Sam, 6 Nov)
+- [ ] 1.2.0: screenshots 8–9 taken
 - [ ] `1.2.0` tagged with a matching `CHANGELOG.md` heading
