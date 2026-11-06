@@ -1272,8 +1272,10 @@ removed by 1.6-1.10. Build 1R in order: 1.6 storage, 1.7 the service, 1.8 the ke
       set common_en deleted.") and the empty state with its `common_en` line - PASS · apply recreates
       `common_en` ("Created common_en with its 54 shipped words.", exit 0, nothing on a second run) -
       PASS · `insights-viewer`: nav Dashboard + Typesense with no subnav; stopwords index, edit and new
-      403 - PASS. craft5 left as found (every pick None, `common_en` present). **Copy note for Sam:**
-      the refusal says "Pick another set for them first" for one collection. B5 #1 green on 8.2 +
+      403 - PASS. craft5 left as found (every pick None, `common_en` present). **Copy note, resolved
+      with Sam the same day:** the refusal and the edit form's *Used by* line said "them" / "they"
+      for one collection; both now count: "Pick another set for it (each) on the Stopwords screen
+      first." and "It cannot be deleted until another set is picked for it (each)." B5 #1 green on 8.2 +
       8.4: 324 unit + 230 integration; #2 no output; #3 valid.
 
 ---

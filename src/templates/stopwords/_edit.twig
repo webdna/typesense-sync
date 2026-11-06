@@ -74,7 +74,7 @@
     <p class="light" data-ts-word-count>{{ '{count} of {max} words.'|t('typesense-sync', {count: wordCount, max: maxWords}) }}</p>
 
     {% if usedBy is not empty %}
-      <p data-ts-used-by>{{ 'Used by {collections}. It cannot be deleted until they pick another set.'|t('typesense-sync', {collections: usedBy|join(', ')}) }}</p>
+      <p data-ts-used-by>{{ 'Used by {collections}. It cannot be deleted until another set is picked for {count, plural, =1{it} other{each}}.'|t('typesense-sync', {collections: usedBy|join(', '), count: usedBy|length}) }}</p>
     {% endif %}
   </div>
 {% endblock %}

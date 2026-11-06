@@ -170,9 +170,10 @@ class Stopwords extends Component
         $pickedBy = $this->pickedBy($name);
 
         if ($pickedBy !== []) {
-            throw new InvalidArgumentException(Craft::t('typesense-sync', '{name} is used by {collections}. Pick another set for them first.', [
+            throw new InvalidArgumentException(Craft::t('typesense-sync', '{name} is used by {collections}. Pick another set for {count, plural, =1{it} other{each}} on the Stopwords screen first.', [
                 'name' => $name,
                 'collections' => implode(', ', $pickedBy),
+                'count' => count($pickedBy),
             ]));
         }
 

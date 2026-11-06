@@ -525,7 +525,7 @@ return [
     'Would create {name} with its {count} shipped words.' => 'Would create {name} with its {count} shipped words.',
     'missing: every search on {collection} fails until it is recreated or another set is picked' => 'missing: every search on {collection} fails until it is recreated or another set is picked',
     'stopwords: {pick}' => 'stopwords: {pick}',
-    '{name} is used by {collections}. Pick another set for them first.' => '{name} is used by {collections}. Pick another set for them first.',
+    '{name} is used by {collections}. Pick another set for {count, plural, =1{it} other{each}} on the Stopwords screen first.' => '{name} is used by {collections}. Pick another set for {count, plural, =1{it} other{each}} on the Stopwords screen first.',
     '{rules, plural, =1{1 rule} other{# rules}}, {synonyms, plural, =1{1 synonym group} other{# synonym groups}}, {stopwords, plural, =1{1 stopword pick} other{# stopword picks}}, {searchCounts, plural, =1{1 search count} other{# search counts}}' => '{rules, plural, =1{1 rule} other{# rules}}, {synonyms, plural, =1{1 synonym group} other{# synonym groups}}, {stopwords, plural, =1{1 stopword pick} other{# stopword picks}}, {searchCounts, plural, =1{1 search count} other{# search counts}}',
 
     // The Stopwords screen (insights spec 1.1, task 1.9).
@@ -555,7 +555,7 @@ return [
     'Typesense could not be reached. Nothing was saved.' => 'Typesense could not be reached. Nothing was saved.',
     'Typesense refused the set. Nothing was saved: {message}' => 'Typesense refused the set. Nothing was saved: {message}',
     'Used by' => 'Used by',
-    'Used by {collections}. It cannot be deleted until they pick another set.' => 'Used by {collections}. It cannot be deleted until they pick another set.',
+    'Used by {collections}. It cannot be deleted until another set is picked for {count, plural, =1{it} other{each}}.' => 'Used by {collections}. It cannot be deleted until another set is picked for {count, plural, =1{it} other{each}}.',
     '{count} of {max} words.' => '{count} of {max} words.',
 
     // Stopwords transfer (insights spec 1.1, task 1.10).

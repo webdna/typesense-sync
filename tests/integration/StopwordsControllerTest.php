@@ -307,11 +307,18 @@ class StopwordsControllerTest extends Unit
 
         $response = $this->dispatch('stopwords/delete', ['id' => $picked], $user);
         $this->assertSame(400, $response->getStatusCode());
-        $this->assertSame("$picked is used by content. Pick another set for them first.", $response->data['message']);
+        $this->assertSame("$picked is used by content. Pick another set for it on the Stopwords screen first.", $response->data['message']);
         $this->assertNotNull($this->plugin->stopwords->getSet($picked), 'still there');
 
         $html = $this->render($this->dispatch('stopwords/edit', ['name' => $picked], $user, ['method' => 'GET']));
-        $this->assertStringContainsString('Used by content. It cannot be deleted until they pick another set.', $html);
+        $this->assertStringContainsString('Used by content. It cannot be deleted until another set is picked for it.', $html);
+
+        // Two collections read "each", never "it".
+        $this->plugin->stopwords->savePicks(['content' => $picked, 'other' => $picked]);
+        $response = $this->dispatch('stopwords/delete', ['id' => $picked], $user);
+        $this->assertSame("$picked is used by content, other. Pick another set for each on the Stopwords screen first.", $response->data['message']);
+        $html = $this->render($this->dispatch('stopwords/edit', ['name' => $picked], $user, ['method' => 'GET']));
+        $this->assertStringContainsString('Used by content, other. It cannot be deleted until another set is picked for each.', $html);
         $this->assertStringContainsString('for every site and environment using it', $html, 'the confirmation warns of other sites');
 
         $response = $this->dispatch('stopwords/delete', ['name' => $loose], $user);
