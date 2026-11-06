@@ -1,6 +1,6 @@
 # Semantic search - scope note
 
-**Status:** for sign-off · **Date:** 2026-11-05 · **Full spec:** not yet written · **Follows:**
+**Status:** for sign-off · **Date:** 2026-11-05 · **Full spec:** `../2026-11-06-semantic-search.md` (draft) · **Follows:**
 `2026-11-05-search-insights.md` (1.2.0)
 
 ## What it is
