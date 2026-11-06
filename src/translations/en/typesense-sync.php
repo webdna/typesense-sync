@@ -537,4 +537,12 @@ return [
     'Searches' => 'Searches',
     'Show' => 'Show',
     'Up {percent}%' => 'Up {percent}%',
+    'Name' => 'Name',
+    'Locale' => 'Locale',
+    'A set’s name can use only letters, numbers, underscores and hyphens.' => 'A set’s name can use only letters, numbers, underscores and hyphens.',
+    'A set named {name} already exists.' => 'A set named {name} already exists.',
+    'A set needs at least one word.' => 'A set needs at least one word.',
+    'A set can have at most {max} words.' => 'A set can have at most {max} words.',
+    '“{word}”: One word per entry.' => '“{word}”: One word per entry.',
+    '“{word}”: A word can be at most {max} characters.' => '“{word}”: A word can be at most {max} characters.',
 ];

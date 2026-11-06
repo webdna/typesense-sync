@@ -97,7 +97,7 @@ class TypesenseSync extends Plugin
      */
     public const SECTION_URI = 'typesense';
 
-    public string $schemaVersion = '1.2.0.1';
+    public string $schemaVersion = '1.2.0.2';
 
     public bool $hasCpSettings = true;
 

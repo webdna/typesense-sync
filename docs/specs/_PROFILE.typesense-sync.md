@@ -175,6 +175,18 @@ docker compose run --rm php composer validate --strict --no-plugins
   30.0 set can fail BR-2, and adopt's refusal is only reachable with a stubbed read. Compare only
   through `Rules::countDifferingWords()`. A scoped
   key's embedded `stopwords` beats the request's, empty or naming another set.
+- **An embedded `stopwords: ''` is not "none"** (30.0, probed 6 Nov 2026): a scoped key embedding
+  it, or a request sending `stopwords=`, fails every search with "Could not find the stopword set
+  named ``." — unlike `preset`, where `''` means none and shuts the request out. So a key for a
+  collection with no pick embeds no `stopwords` at all, and the request may then name a set for its
+  own search (insights BR-3). A key embedding a real set still beats the request's `stopwords=`,
+  empty or another set, in a single search and in each search of a multi-search.
+- **A stopwords set's shape and PUT** (30.0, probed 6 Nov 2026): `GET /stopwords` is
+  `{"stopwords": [{id, locale?, stopwords: [...]}, ...]}` — every set WITH its words, so one call
+  draws a list of sets. `locale` round-trips as sent, any string (`zz-nonsense` is accepted), and is
+  left out of the read when empty. **A PUT to an existing name replaces the whole set, locale
+  included**: a PUT without `locale` drops the old one. A missing set is 404 "Stopword `<name>` not
+  found." on GET and DELETE alike.
 - **`typesense-php` 6's stopwords API is not like the set classes**: `$client->stopwords->get($name)`,
   `getAll()`, `put(['name' => $name, 'stopwords' => [...]])`, `delete($name)` — no
   `$client->stopwords[$name]`. `put()` sends `name` in the body too, which 30.0 accepts. A missing
