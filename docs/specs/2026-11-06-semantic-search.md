@@ -2,7 +2,7 @@
 spec: Semantic search
 slug: semantic-search
 status: approved
-version: 1.0
+version: 1.1
 date: 2026-11-06
 author: Claude, with Sam Birch
 client: webdna (Plugin Store product); first site St Monica Trust
@@ -13,7 +13,7 @@ related: [_scope/semantic-search.md, 2026-09-30-typesense-sync.md, 2026-10-29-ty
 
 # Semantic search
 
-> **Status:** approved (Sam, 6 Nov 2026) - **Version:** 1.0 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.3.0
+> **Status:** approved (Sam, 6 Nov 2026), v1.1 revised by the probe P1 - **Version:** 1.1 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.3.0
 > A visitor who searches in their own words finds the page they meant even when it shares none of
 > those words, while a search for a page's exact title still puts that page first.
 
@@ -121,8 +121,8 @@ script (breaks "no change to its code").
 **1. Switching it on**
    1. The developer adds `semantic` to a collection in the config file, naming the source fields and
       a model, and deploys.
-   2. The deploy's `collections/apply` reports the collection as needing a rebuild ("meaning settings
-      changed"), or adds the field in place if the server can do that safely (BR-6).
+   2. The deploy's `collections/apply` reports the collection as needing a rebuild ("meaning field
+      added", BR-6). Search is unchanged until the rebuild.
    3. The developer runs the rebuild, from the utility or `collections/recreate`. The trial passes,
       the new copy builds with every page's meaning, and search moves to it.
    4. The utility shows the collection as searching by meaning, with its model and fields.
@@ -180,11 +180,12 @@ project config.
 
 | From | Event | To | Side effects |
 |---|---|---|---|
-| Word only | `semantic` declared, deployed | Needs rebuild (or Added in place, BR-6) | `apply` reports it. Search is unchanged until the rebuild. |
+| Word only | `semantic` declared, deployed | Needs rebuild | `apply` reports it (BR-6). Search is unchanged until the rebuild. |
 | Needs rebuild | Rebuild: trial passes, build completes | By meaning | Alias swapped, old version dropped (existing behaviour). |
 | Needs rebuild | Trial or build fails | Needs rebuild | Message shown. Nothing live changes; new version deleted. |
 | By meaning | model / from / url / prefixes changed | Needs rebuild | Keys still blend on the old meaning field until rebuilt. |
 | By meaning | weight / threshold changed | By meaning | No rebuild. The next key signed carries the new values. |
+| By meaning | provider key rotated, `apply --semantic-key` | By meaning | One PATCH swaps the key; nothing is re-embedded (BR-7). |
 | By meaning | `semantic` removed, `apply` | Word only | Field dropped in place. |
 
 ---
@@ -196,16 +197,16 @@ project config.
 | BR-1 | **The `semantic` key** is a new collection key (`CollectionConfig::KEYS`) with the keys in §4 and no others. An unknown key inside it is a problem, named, like every other config key. `from` must be non-empty. `model` must start `ts/` or `openai/`. `weight` must be within 0-1 and `distanceThreshold` within 0-2. Each failure is a `getProblems()` line naming the collection and the key. |
 | BR-2 | **The meaning field is named `embedding` and is the plugin's.** A formatter or the collection's `schema` declaring a field of that name is a problem. Every `from` field must be among the collection's desired fields with type `string` or `string[]`; otherwise a problem names it. |
 | BR-3 | **A provider key comes from the environment.** `apiKey` must be a `$VAR` reference. A literal value is a problem ("Put the key in the environment and refer to it as $NAME"). A built-in model given an `apiKey` or `url` is a problem. |
-| BR-4 | **The resolved provider key is never printed.** Not in `apply --dry-run`'s schema, the utility, console output, a log line, an exception message, a diff, or an event the plugin fires for display. Wherever a schema or a Typesense message passes to output, it goes through one scrubber that replaces every resolved `semantic` key with `••••` and its last four characters (`Settings::getMaskedApiKey()`'s form). The utility and status show the `$VAR` name, never a value. The key is sent only in the schema sent to Typesense. |
-| BR-5 | **Comparing a live meaning field.** `Collections::normalise()` and `Settings::comparableField()` carry `embed.from` (order kept), `model_config.model_name`, `url`, `indexing_prefix` and `query_prefix`. They never carry `api_key`, whatever the server reads back (P1 decides whether it is masked). Any other value the server fills in is dropped before comparing, after the profile's "a retrieved collection reports every option filled in" trap. |
-| BR-6 | **What needs a rebuild.** A difference in anything BR-5 compares is `needsRecreate`, with the reason "meaning settings changed (<what>)". Adding `semantic` to a live collection is an **alter** (the field added in place, no reindex) only if P1 shows the server embeds the existing documents itself without blocking search. Otherwise it is `needsRecreate` with the reason "meaning field added". Removing `semantic` is always an alter that drops the field. `weight` and `distanceThreshold` never touch the schema. |
-| BR-7 | **A key rotation is not a schema change** (BR-5 cannot see it). A rotated provider key reaches the server through `collections/apply --collection=<h> --semantic-key`, which re-sends the field's whole `embed` declaration via the PATCH Typesense documents for key updates. That is only if P1 shows the PATCH does not re-embed every document; otherwise rotation is a rebuild, and the README says so. |
-| BR-8 | **The trial.** Before any create, recreate or alter that adds or changes a meaning field, the plugin creates `<prefix>_semantic_trial_<random>` with the field, imports one document built from the collection's first source element, and deletes the collection, always, even on failure. A refusal stops the run before anything else is created. The scrubbed message (BR-4) is classified into one of four sentences: "The provider refused the key", "The model is not known to the server", "The server does not have enough memory for this model", "The provider could not be reached". Anything else is passed through, scrubbed, after "Typesense refused the meaning field:". The console exits 1; the utility shows it as an error. |
-| BR-9 | **The blend is in the key.** Every scoped key the plugin signs for a semantic collection embeds a `vector_query` of `embedding:([], alpha: <weight>[, distance_threshold: <t>])` and makes `embedding` part of the search's fields, so a page's own `query_by` cannot leave meaning out. **Mechanism by P1:** if Typesense honours an embedded `vector_query` while the request supplies `query_by` without `embedding`, the key embeds only that. Otherwise the key also embeds `query_by` (the key's preset's `query_by` plus `embedding`) with matching `query_by_weights` (the preset's plus one weight equal to its lowest), a page's own `query_by` is ignored for that collection, the README says so in its search section, and a semantic collection whose `search.preset` has no `query_by` is a problem. The page's own `vector_query` never overrides the key's. |
+| BR-4 | **The resolved provider key is never printed.** Not in `apply --dry-run`'s schema, the utility, console output, a log line, an exception message, a diff, or an event the plugin fires for display. Wherever a schema or a Typesense message passes to output, it goes through one scrubber that replaces every resolved `semantic` key with `••••` and its last four characters (`Settings::getMaskedApiKey()`'s form). The utility and status show the `$VAR` name, never a value. The key is sent only in the schema sent to Typesense. **Where it comes back (P1):** a refused create or alter quotes the provider's message, which may contain the whole key; a document whose embedding failed returns an `embedding_error` with the provider's message and the request. Both pass the scrubber, as does any import failure line. The server's read-back masks the key itself (first five characters, then stars), so a retrieved schema needs no scrubbing for it but goes through the scrubber anyway. Typesense's own server log prints every schema change with the key in clear: outside the plugin, and the README says so. |
+| BR-5 | **Comparing a live meaning field.** `Collections::normalise()` and `Settings::comparableField()` carry `embed.from` (order kept), `model_config.model_name`, `url`, `indexing_prefix` and `query_prefix`. They never carry `api_key`: the server reads it back masked (P1). The values the server fills in, `num_dim`, `hnsw_params` and `vec_dist`, are dropped before comparing, after the profile's "a retrieved collection reports every option filled in" trap, and an empty prefix (`""`) compares equal to none. The plugin never declares `num_dim` (the server replaces it with the model's). |
+| BR-6 | **What needs a rebuild.** A difference in anything BR-5 compares is `needsRecreate`, with the reason "meaning settings changed (<what>)". Adding `semantic` to a live collection is always `needsRecreate`, with the reason "meaning field added", never an alter. P1 found the server does embed existing documents during an alter while search keeps answering, but an alter whose provider fails partway answers success with most documents left without a vector, a re-added field reuses whatever vector a document still stores under that name (even another model's), and writes queue until the alter ends. Removing `semantic` is always an alter that drops the field. The dropped vectors stay stored in each document until it is next written, but search never returns them. `weight` and `distanceThreshold` never touch the schema. |
+| BR-7 | **A key rotation is not a schema change** (BR-5 cannot see it). A rotated provider key reaches the server through `collections/apply --collection=<h> --semantic-key`, which sends **one PATCH holding `{"name":"embedding","drop":true}` followed by the field's whole new declaration**. P1 found this atomic (a refused key leaves the old field and key in place), checked by the server (one provider call), free of re-embedding (every stored vector reused), and lasting across a restart. **Never the plain PATCH** of the declaration with a new `api_key` that Typesense documents for key updates: on 30.0 it is accepted unchecked, breaks every search needing the embedder ("Text embedder was not found.") until the server restarts, and after a restart the embedder goes back to the old key while the read-back shows the new one. Because the swap reuses vectors whatever the model, `--semantic-key` runs only when BR-5 finds the live field equal to the declared one, and otherwise refuses: "Meaning settings changed: rebuild instead". It needs no trial: the server checks the key, and a refusal changes nothing. The refusal passes the scrubber (BR-4) and is classified like BR-8's. |
+| BR-8 | **The trial.** Before any create or recreate that builds a meaning field (BR-6 leaves no alter that adds one; BR-7's rotation needs none), the plugin creates `<prefix>_semantic_trial_<random>` with the field, imports one document built from the collection's first source element, and deletes the collection, always, even on failure. A refusal stops the run before anything else is created. The scrubbed message (BR-4) is classified, by the 30.0 texts P1 recorded, into one of five sentences. **"The provider refused the key"**: `OpenAI API error:` followed by a message naming an API key (OpenAI: "Incorrect API key provided"). **"The model is not known to the server"**: "Model not found" (built-in), "Model file not found", or `OpenAI API error:` with "model" and "does not exist" or "not found". **"The server does not have enough memory for this model"**: "Memory required to load the model exceeds free memory available." **"The provider could not be reached"**: `OpenAI API error:` with nothing after it, or followed only by `{"message": "Bad request."}`. **"Typesense stopped answering while loading the model; it may have run out of memory"**: the connection drops during the trial. Anything else is passed through, scrubbed, after "Typesense refused the meaning field:". For the trial's document, an `embedding_error` is classified the same way. The console exits 1; the utility shows it as an error. **What the trial cannot catch (README):** the server's memory check reads the whole host (RAM plus swap), never a container's limit. In a memory-limited container below the floor, loading a model OOM-kills the server, trial or not; and on a busy shared host the check can refuse a model that would fit (`TYPESENSE_SKIP_MEM_CHECK`). |
+| BR-9 | **The blend is in the key.** Every scoped key the plugin signs for a semantic collection embeds a `vector_query` of `embedding:([], alpha: <weight>[, distance_threshold: <t>])` and makes `embedding` part of the search's fields, so a page's own `query_by` cannot leave meaning out. **Mechanism (settled by P1):** an embedded `vector_query` alone fails every search whose request names its own `query_by` without `embedding` ("Vector query could not find any embedded fields."), so the key also embeds `query_by` (the key's preset's `query_by` plus `embedding`) with matching `query_by_weights` (the preset's, or 1 per field when it has none, plus one weight equal to their lowest). A page's own `query_by` and `query_by_weights` are ignored for that collection, and the README says so in its search section. A semantic collection whose `search.preset` has no `query_by` (or that has no preset) is a problem. **For a provider (`openai/`) model the key also embeds `prefix`**, one value per `query_by` field: the preset's `prefix` for the word fields (`true` where it has none) and `false` for `embedding`. Typesense refuses prefix search on a remote embedder, and a blanket `false` would end prefix matching on the word fields too. A built-in model embeds no `prefix`. The key's embedded values beat the request's in a single search and in each search of a multi-search, so the page's own `vector_query` never overrides the key's (P1). |
 | BR-10 | **Vectors never reach the browser.** Every key for a semantic collection embeds `exclude_fields` containing `embedding`, merged with the collection's own `search.excludeFields` and the caller's. A search response from such a key carries no `embedding` value. |
 | BR-11 | **The weight** is `semantic.weight`, default 0.3, embedded as the `alpha` in BR-9. It is not read from a preset or the request. |
-| BR-12 | **The threshold.** A built-in model has a plugin default in one table (`Semantic::THRESHOLDS`, model name → distance), set in task 6.1 from St Monica's replay. A built-in model missing from the table, or any provider model, has no default. A semantic collection with no effective threshold gets a warning (not a problem): "searches will always find something; set semantic.distanceThreshold". `distanceThreshold: null` set explicitly silences the warning. |
-| BR-13 | **Indexing a semantic collection is slower, so its imports are smaller and wait longer.** Imports into a collection with a meaning field use the batch size and request timeout P1 measures (provisionally 50 documents and 120 s). The timeout is set on the Guzzle request, never `connection_timeout_seconds` (profile trap). A timed-out batch is a failed batch under the existing rules: a recreate deletes its new version, and a sync retries. |
+| BR-12 | **The threshold.** A built-in model has a plugin default in one table (`Semantic::THRESHOLDS`, model name → distance), set in task 6.1 from St Monica's replay. A built-in model missing from the table, or any provider model, has no default. A semantic collection with no effective threshold gets a warning (not a problem): "searches will always find something; set semantic.distanceThreshold". `distanceThreshold: null` set explicitly silences the warning. The threshold drops only matches that come from meaning: a page matched by its words stays whatever its distance (P1), so a threshold never hides an exact title. |
+| BR-13 | **Indexing a semantic collection is slower, so its imports are smaller and wait longer.** Imports into a collection with a meaning field use batches of 50 documents and a 120 s request timeout. P1 measured 2.5-6 s per batch of 50 documents of about 200 words on a built-in model on CPU, about 13 documents a second, so the timeout leaves a twentyfold margin for a smaller server. The timeout is set on the Guzzle request, never `connection_timeout_seconds` (profile trap). A timed-out batch is a failed batch under the existing rules: a recreate deletes its new version, and a sync retries. A document whose embedding failed comes back inside an HTTP 200 as `success: false` (code 500, 408 "API timeout." or the provider's) with an `embedding_error`. It is a failed document under the existing rules, and its line passes the scrubber (BR-4). The plugin sends none of Typesense's `remote_embedding_*` import parameters: the server's defaults stand. |
 | BR-14 | **Joins, links, picks, presets and counters survive.** Switching on, changing and switching off go through the existing apply and recreate paths unchanged: dependants rebuilt in order, set links carried, the stopword pick kept, counters read back before the swap. No new path builds a collection. |
 | BR-15 | **The utility and `collections/status`** show, per semantic collection, one line: "Searches by meaning: <model>, from <fields> (weight <w>, threshold <t or 'none'>)". If the provider key is in use, they add "key $NAME". A collection needing a rebuild for meaning shows the BR-6 reason, in the existing needs-rebuild style. A collection without `semantic` shows nothing new. |
 | BR-16 | **Insights are unchanged.** A blended search that returns no hit is a search that found nothing, exactly as today. BR-12's threshold is what keeps that list meaningful. The README's insights section says so. |
@@ -213,8 +214,10 @@ project config.
 
 **Non-functional**
 
-- Server floor stays Typesense 30.0. P1 records the memory a built-in model needs on 30.0, and the
-  README states it with the date it was measured.
+- Server floor stays Typesense 30.0. The README states the memory a built-in model needs, with the
+  date it was measured. P1 (6 Nov 2026, 30.0) found about 320 MB for an otherwise empty server with
+  `ts/all-MiniLM-L12-v2` or `ts/e5-small` (each adds about 160-190 MB once loaded), plus the
+  collection's own data. It also found that the first search after a model loads takes 0.1-1 s.
 - A provider model costs per indexed document, per saved element (a save re-indexes it), per search
   and per rebuild. The README states that sentence plainly, without prices, which belong to the provider.
 - The scoped key stays readable base64 (profile trap). It carries the weight and threshold, never a
@@ -262,8 +265,10 @@ warnings, README); Sam approves at the 6.2 review, as for 1.2.
   returning deterministic vectors (a hashed bag of words) and answering 401 to a key other than
   `stub-key`. It lets the integration suite exercise the provider route, the key scrubbing and the
   refusals without a model download or a real account.
-- **Real-model Typesense** (to make): a `typesense-semantic` service with the memory P1 measures,
-  used only by the `real-model` group. It caches the model download in a volume.
+- **Real-model Typesense** (to make): a `typesense-semantic` service with at least 1 GB, used only by the
+  `real-model` group, with `TYPESENSE_SKIP_MEM_CHECK=1`. Without that variable the server's host-wide
+  memory check refuses every model on a busy Docker VM (profile trap). It caches the model download in
+  a volume. The probe's `typesense-probe` service (task 1.1) is the pattern.
 - **Meaning fixture** (to make): eight pages, including "The library garden" (text about benches,
   shade and reading, never "quiet"), so AC-1 to AC-3 have a known answer.
 - **craft5 sandbox** (exists): the browser pass, as "Harbour & Co".
@@ -277,7 +282,7 @@ warnings, README); Sam approves at the 6.2 review, as for 1.2.
 | # | Step | Expected |
 |---|---|---|
 | 1 | Declare `people` and `articles` (joined), a synonym set and a rule on `articles`; apply; index. | Both live; a joined search returns author names. |
-| 2 | Add `semantic` to `articles` (stub model); run `apply --dry-run`. | Reported per BR-6. The printed schema shows the key masked. |
+| 2 | Add `semantic` to `articles` (stub model); run `apply --dry-run`. | `needsRecreate`, "meaning field added" (BR-6); nothing altered. The printed schema shows the key masked. |
 | 3 | Recreate `articles`. | New version built; alias swapped; sets still linked; joined search still returns authors. |
 | 4 | Sign a key with `searchConfig('articles')`; search with only `q` and the request's own `query_by=title`. | The response has a `vector_distance` on hits and no `embedding` value. |
 | 5 | Run `collections/status`; render the utility. | Both show the BR-15 line with "key $TYPESENSE_TEST_EMBED_KEY", and the value appears nowhere. |
@@ -316,7 +321,9 @@ warnings, README); Sam approves at the 6.2 review, as for 1.2.
 | 1 | Change `from` order on a semantic collection; apply. | `needsRecreate`, "meaning settings changed (from)". Keys still blend. |
 | 2 | Change only `weight`; apply; sign a key. | No change reported; the key's `vector_query` carries the new alpha. |
 | 3 | Remove `semantic`; apply. | Field dropped in place; the next key carries no `vector_query` or `embedding`. |
-| 4 | `apply --semantic-key` (the BR-7 path P1 allows). | Behaves as BR-7 settles it. |
+| 4 | Point the key's env var at a second accepted stub key; `apply --semantic-key`. | One PATCH (drop + add); the stub sees one validation call and no re-embedding; the next write and the next blended search reach the stub with the new key (BR-7). |
+| 5 | Repeat with a refused key. | Exit 1, "The provider refused the key", scrubbed; the live field still uses the old key, and search works. |
+| 6 | Change `from`, then run `apply --semantic-key` before rebuilding. | Refused, "Meaning settings changed: rebuild instead"; nothing sent. |
 
 *Success criterion: each step's report and key as expected.*
 
@@ -345,16 +352,19 @@ warnings, README); Sam approves at the 6.2 review, as for 1.2.
 | TN-9 | Two collections join, and only the referenced one gains `semantic`. | Dependants rebuilt in the same run; the join still resolves (BR-14). |
 | TN-10 | The provider is down at search time (stub stopped). | That collection's search fails with Typesense's error; other collections are unaffected (BR-17). |
 | TN-11 | A semantic collection with a counter field. | Counts survive the recreate (BR-14). |
-| TN-12 | A built-in model on a server without the memory (P1's small container). | "The server does not have enough memory for this model" (BR-8), and nothing is created. |
-| TN-13 | BR-9's fallback applies, and the collection's `search.preset` has no `query_by` (or no preset). | Problem naming the collection (BR-9); apply and recreate refuse. |
+| TN-12 | Typesense refuses the trial for memory ("Memory required to load the model exceeds free memory available.", the 30.0 text P1 recorded). | "The server does not have enough memory for this model" (BR-8), and nothing is created. Proved by classifying the recorded text in a unit test: a small container cannot produce it, because the check reads the host and the server is OOM-killed instead (profile trap). |
+| TN-13 | A semantic collection whose `search.preset` has no `query_by` (or no preset). | Problem naming the collection (BR-9); apply and recreate refuse. |
+| TN-14 | A provider-model collection searched by a page that sends `prefix=true`. | The key's per-field `prefix` wins (false for `embedding`); the search answers, with prefix matching on the word fields (BR-9). |
+| TN-15 | The connection to Typesense drops during the trial, as when the server is OOM-killed loading a model. | "Typesense stopped answering while loading the model; it may have run out of memory" (BR-8). Unit test on the classifier. |
 
 ### Automated checks
 
 - **Unit:** `CollectionConfig` parsing and problems (TN-1 to TN-4), `normalise()` and
-  `comparableField()` with embed attributes, the scrubber (TN-5), key params (BR-9 to BR-11), the
-  BR-12 warning.
-- **Integration (stub embedder):** TS-1, TS-3, TS-4, TN-6 to TN-11. They run in `composer check`.
-- **Integration, `real-model` group:** TS-2 and TN-12. Excluded from `composer check` (model download,
+  `comparableField()` with embed attributes (the P1 read-backs as fixtures), the scrubber (TN-5), key
+  params (BR-9 to BR-11), the BR-12 warning, the BR-8 classifier against every 30.0 text in the
+  profile (TN-12, TN-15).
+- **Integration (stub embedder):** TS-1, TS-3, TS-4, TN-6 to TN-11, TN-14. They run in `composer check`.
+- **Integration, `real-model` group:** TS-2. Excluded from `composer check` (model download,
   memory) and run by `composer test:semantic`; required before release (B5 #4).
 - **Manual:** TS-5, and the craft5 browser pass of the utility line (6.2).
 - **Test hooks the build must add:** the utility's semantic line carries `data-semantic="<handle>"`.
@@ -389,7 +399,7 @@ and 4 are independent and may run in either order.
 
 ### Tasks
 
-- [ ] **1.1 Probe P1** - `docker-compose.yml` (a probe-only service, memory raised), notes into
+- [x] **1.1 Probe P1** - `docker-compose.yml` (a probe-only service, memory raised), notes into
       `_PROFILE.typesense-sync.md` Traps, this spec. Answer on 30.0, by curl:
       **(a)** Does `PATCH` adding an embed field to a collection with documents embed them, and does search
       keep answering meanwhile? (→ BR-6)
@@ -402,7 +412,15 @@ and 4 are independent and may run in either order.
       **(f)** Embedding throughput per batch on CPU, and the refusal shapes for a bad key and an unknown
       model (via an OpenAI-compatible `url`). (→ BR-13, BR-8)
       **(g)** Any value the server fills into a retrieved embed field. (→ BR-5)
-      Rules: BR-5 to BR-9, BR-13 - Verify: each answer dated in the profile; spec v0.2 with any rule changed and its change-log line
+      Rules: BR-5 to BR-9, BR-13 - Verify: each answer dated in the profile; spec v1.1 with any rule changed and its change-log line
+      *Done 6 Nov 2026:* `typesense-probe` service (compose profile `probe`, `PROBE_MEM`, swap pinned,
+      `TYPESENSE_SKIP_MEM_CHECK`), driven by curl with a throwaway logging stub embedder. (a) the alter
+      embeds and search answers, but it is unsafe, so adding is always a rebuild (BR-6); (b) masked, first
+      five characters kept; (c) the key must embed `query_by`, and a provider also needs a per-field
+      `prefix` (BR-9); (d) the plain rotation PATCH is broken, and a single drop-and-add PATCH works (BR-7);
+      (e) about 320 MB, and the host-wide memory check (BR-8, TN-12); (f) about 13 docs/s, 50 docs and
+      120 s confirmed, refusal texts recorded (BR-8, BR-13); (g) `num_dim`, `hnsw_params`, `vec_dist`
+      (BR-5). Twelve dated entries under the profile's "Embedding fields".
 - [ ] **1.2 Stub embedder** - `tests/embedder/` (a tiny PHP service), `docker-compose.yml`, `codeception.yml` env
       Rules: (test data) - Verify: `curl` from the php container returns a vector for `stub-key` and 401 otherwise
 - [ ] **2.1 The `semantic` key** - `src/models/CollectionConfig.php`, `src/models/Settings.php` (problems, warnings), new `src/models/SemanticConfig.php`
@@ -412,13 +430,13 @@ and 4 are independent and may run in either order.
 - [ ] **2.3 The scrubber** - new `src/helpers/Secrets.php`, wired into `Collections::failure()`, `Client::describeFailure()`, the console dry-run printers
       Rules: BR-4 - Verify: TN-5, TS-3 step 4
 - [ ] **3.1 The trial** - new `src/services/Semantic.php` (`trial()`), called from `apply()`, `recreate()`, `setup`
-      Rules: BR-8 - Verify: TS-3, TN-6, TN-12
+      Rules: BR-8 - Verify: TS-3, TN-6, TN-12, TN-15
 - [ ] **3.2 Apply and recreate for meaning** - `src/services/Collections.php`, `src/services/Sync.php` (import batch and timeout)
       Rules: BR-6, BR-13, BR-14 - Verify: TS-1, TS-4 steps 1-3, TN-7, TN-9, TN-11
-- [ ] **3.3 Key rotation** - `src/console/controllers/CollectionsController.php` (`--semantic-key`)
-      Rules: BR-7 - Verify: TS-4 step 4
+- [ ] **3.3 Key rotation** - `src/console/controllers/CollectionsController.php` (`--semantic-key`), the single drop-and-add PATCH in `src/services/Collections.php`
+      Rules: BR-7 - Verify: TS-4 steps 4-6
 - [ ] **4.1 The blend in the key** - `src/services/Search.php` (`scopedKeyParams`, `RESERVED_PARAMS`)
-      Rules: BR-9, BR-10, BR-11, BR-12 - Verify: TS-1 step 4, TS-4 step 2, TN-8, TN-13, regression rows 3-4
+      Rules: BR-9, BR-10, BR-11, BR-12 - Verify: TS-1 step 4, TS-4 step 2, TN-8, TN-13, TN-14, regression rows 3-4
 - [ ] **5.1 Utility and status** - `src/utilities/Utility.php`, `src/templates/_utility.twig`, `CollectionsController::actionStatus`, translations
       Rules: BR-15 - Verify: TS-1 step 5, B5 #1
 - [ ] **6.1 St Monica replay and thresholds** - `Semantic::THRESHOLDS`, `composer test:semantic`, `tests/integration/SemanticRealModelTest.php`
@@ -434,8 +452,8 @@ and 4 are independent and may run in either order.
 |---|---|---|---|
 | 1 | St Monica's Typesense Cloud cluster: which RAM tier the chosen built-in model needs (P1(e) gives the floor), and the client agreeing the running cost. | Sam, with St Monica | Open - blocking St Monica's switch-on (not the build or the release) |
 | 2 | A copy of one St Monica collection's documents and its Insights top-20 failed and successful searches, for TS-5. | Sam, with St Monica | Open - blocking task 6.1 |
-| 3 | Which built-in model St Monica uses (`ts/all-MiniLM-L12-v2` recommended for English text; P1(e) may favour `ts/e5-small`). | Sam | Open - blocking task 6.1 |
-| 4 | The seven P1 questions. Each answer changes BR-5/6/7/9/13 only where marked. | Claude (task 1.1) | Open - blocking phases 2-4 |
+| 3 | Which built-in model St Monica uses (`ts/all-MiniLM-L12-v2` recommended for English text). P1(e) separates neither: same floor (about 320 MB), same speed, same file size, and e5-small's first search after loading is slower (1 s against 0.1 s). | Sam | Open - blocking task 6.1 |
+| 4 | The seven P1 questions. | Claude (task 1.1) | Closed 6 Nov 2026: answers in the profile's "Embedding fields" traps; BR-4 to BR-9, BR-12 and BR-13 revised in v1.1 |
 
 **Assumptions**
 
@@ -487,11 +505,11 @@ working conventions apply: commit, never push. Work only in the worktree
 
 - [ ] Every AC in §7 passes (AC-7 by Sam's recorded judgement)
 - [ ] Every BR in §5 is enforced, not merely intended
-- [ ] TN-1 to TN-12 behave as specified
+- [ ] TN-1 to TN-15 behave as specified
 - [ ] The regression checks pass
 - [ ] The test hooks in §7 exist
 - [ ] B5 runs clean on PHP 8.2 and 8.4, the Commerce leg included
-- [ ] Appendix A rows 2-4 closed (row 1 may stay open: it blocks St Monica, not the release)
+- [ ] Appendix A rows 2-3 closed (row 4 closed 6 Nov; row 1 may stay open: it blocks St Monica, not the release)
 
 ## B5. Verification
 
@@ -538,3 +556,4 @@ docker compose run --rm php php craft typesense-sync/collections/apply --dry-run
 |---|---|---|---|
 | 2026-11-06 | 0.1 | First draft from the scope note and Sam's answers: St Monica first on a built-in model; provider accounts are the client's; a `semantic` key; the blend in the key; tuned thresholds; replay as the proof | Claude, with Sam Birch |
 | 2026-11-06 | 1.0 | Approved by Sam. Appendix A rows 1-4 stay open: each blocks a named task or St Monica's switch-on, not the start of the build | Claude, with Sam Birch |
+| 2026-11-06 | 1.1 | Probe P1 on 30.0 (task 1.1). **BR-6:** adding `semantic` is always a rebuild, never an alter (a partly failed alter answers success, and a re-added field reuses stale vectors). **BR-7:** rotation is one drop-and-add PATCH, never Typesense's documented key PATCH (broken on 30.0), refused when anything but the key differs. **BR-8:** classified by the recorded 30.0 texts, plus a fifth sentence for a server that stops answering; the trial cannot see a container's memory limit. **BR-9:** the fallback applies (the key embeds `query_by` and weights), plus a per-field `prefix` for provider models. **BR-4:** refusals and `embedding_error` echo the key. **BR-5:** the filled-in values are named. **BR-12:** the threshold spares word matches. **BR-13:** 50 docs and 120 s confirmed. TS-4 steps 4-6, TN-12 reworded, TN-14 and TN-15 added; the real-model service needs `TYPESENSE_SKIP_MEM_CHECK`. Appendix A row 4 closed | Claude |

@@ -61,5 +61,26 @@ services:
     tmpfs:
       - /data
 
+  typesense-probe:
+    # Probe only (semantic search spec, task 1.1): a 30.0 server with room for a built-in model,
+    # started by hand and never by the suite. PROBE_MEM sets the memory ceiling, to find a model's
+    # floor; the model download is cached in a volume. The server's own memory check reads the
+    # whole Docker VM (RAM + swap, via sysinfo), never this container's limit, so on a busy VM it
+    # refuses every built-in model; TYPESENSE_SKIP_MEM_CHECK turns it off (profile trap, 6 Nov 2026).
+    #   PROBE_MEM=4g docker compose --profile probe up -d typesense-probe
+    profiles: ["probe"]
+    image: typesense/typesense:30.0
+    command: ["--data-dir", "/data", "--api-key", "typesense-sync-test-admin-key", "--enable-cors"]
+    environment:
+      TYPESENSE_SKIP_MEM_CHECK: ${PROBE_SKIP_MEM_CHECK:-1}
+    mem_limit: ${PROBE_MEM:-4g}
+    # No swap beyond the limit, or a too-small container pages instead of failing.
+    memswap_limit: ${PROBE_MEM:-4g}
+    ports:
+      - "18108:8108"
+    volumes:
+      - probe-models:/data/models
+
 volumes:
   composer-cache:
+  probe-models:

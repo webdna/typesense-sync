@@ -228,6 +228,101 @@ docker compose run --rm php composer validate --strict --no-plugins
   So the destination is always created before its rule, and a rule waits for its collection to be
   live (`Analytics::apply()` reports it `blocked`; `ensureInsights()` skips it quietly).
 
+**Embedding fields (semantic search spec P1, probed on 30.0 by curl, 6 Nov 2026; provider route through
+an OpenAI-compatible stub that logged every call, built-in route on `ts/all-MiniLM-L12-v2` and `ts/e5-small`).**
+
+- **Never add an embed field to a live collection by alter** (P1 a). The PATCH does embed every existing
+  document itself, synchronously inside the request (2,000 docs: provider calls of 200 then 50 inputs,
+  several at once), search keeps answering, and writes queue until it ends. But: **a provider failing
+  partway answers 200 and adds the field anyway**, leaving most documents with no vector (5 of 20
+  sampled had one), after retrying quietly (32 calls); and **a re-added field reuses whatever vector a
+  document still stores under that name, even another model's**: dropping the field leaves every
+  document's old vector stored, and re-adding it with a *different* model embedded only the 1,601
+  documents that had none. Add the field by rebuilding.
+- **Dropped vectors stay in the documents** until each is rewritten: `GET /documents/<id>` still shows
+  them, but search hits never do, with or without `exclude_fields`. A search-only scoped key cannot
+  GET by id, so switching off by drop leaks nothing to the browser.
+- **`model_config.api_key` reads back masked**: the first five characters kept and every other character
+  starred, length kept (`stub-key-abc…1234` → `stub-` + 34 stars), in `GET /collections/<n>`, the
+  collection list and the PATCH response alike (P1 b). It can never be compared, and it gives away
+  five characters and the length.
+- **The provider key leaks in clear in three places the read-back does not cover**: a refused create
+  or alter quotes the provider's message (`OpenAI API error: Incorrect API key provided: <the whole
+  key>` from a provider that echoes it); a document whose embedding failed comes back with an
+  `embedding_error` carrying the provider's message *and* the request (its input text and URL); and
+  **Typesense's own server log prints every schema change with the key in clear** (`collection.cpp …
+  Schema changes: {… "api_key":"<key>" …}`). The first two reach the plugin and must pass its scrubber;
+  the third is the server operator's, and the README says so.
+- **A key-rotation PATCH is broken on 30.0; rotate with one PATCH that drops and re-adds** (P1 d).
+  PATCHing the same embed declaration with only a new `api_key` is accepted unchecked (a wrong key
+  too), re-embeds nothing (no provider call), and the next write uses the new key, but **every search
+  needing the embedder then fails "Text embedder was not found."** until the server restarts, and
+  **after a restart the embedder uses the original key while the read-back shows the new one**. Any
+  other change without a drop is refused ("Field `embedding` is already part of the schema: To change
+  this field, drop it first before adding it back to the schema."), model and URL included. **One
+  PATCH with `{"name":"embedding","drop":true}` followed by the full new declaration works**: atomic
+  (a wrong key is refused with the provider's message and leaves the old field and key in place),
+  validated by the server (one provider call), every stored vector reused (one call for 2,000 docs),
+  and the new key survives a restart. It reuses vectors whatever the model, so it is a rotation only
+  when everything but the key is unchanged.
+- **A scoped key embedding only `vector_query` fails every search whose request names its own
+  `query_by` without the embedding field** ("Vector query could not find any embedded fields.") (P1 c).
+  So the key must embed `query_by` with the embedding field in it. With it embedded, the key's
+  `query_by`, `query_by_weights`, `prefix`, `exclude_fields` and `vector_query` (alpha, threshold) all
+  beat the request's, in a single search and in each search of a multi-search; a request's
+  `include_fields=embedding` cannot bring the vector back. A key that does not embed `vector_query`
+  lets the request set its own alpha.
+- **A provider (remote) model refuses prefix search on the embedding field**: "Prefix search is not
+  supported for remote embedders. Please set `prefix=false` …". A blanket `prefix=false` kills prefix
+  matching on the word fields too (text_match 0), so give `prefix` per `query_by` field, `false` for
+  the embedding (`true,true,false`). A built-in model needs no `prefix` at all.
+- **A key that searches the embedding field fails on a collection without one**: "Field `embedding`
+  does not have a vector query index." In a multi-search only that search fails.
+- **`distance_threshold` drops only matches that come from meaning.** A document matched by its words
+  stays even when its vector is farther than the threshold (it shows no `vector_distance`), so a
+  threshold never hides an exact title; nonsense with no word match finds nothing (L12 at 0.8 on four
+  pages: "asdf qwerty" no hits, four without the threshold; "somewhere quiet to read" → The library
+  garden first).
+- **A retrieved embed field gains `num_dim`, `hnsw_params: {M: 16, ef_construction: 200}` and
+  `vec_dist: "cosine"`**, besides the usual field options (P1 g). `model_config` reads back as sent
+  (`indexing_prefix` / `query_prefix` too, `""` when sent empty, absent when not sent); a field added
+  by alter reads back exactly like one created whole (only the PATCH *response* adds
+  `async_reference`, `cascade_delete`, `nested`, `nested_array` and an empty field-level
+  `model_config`). A declared `num_dim` is silently replaced by the model's (16 → 384). `embed.from`
+  naming an `int32` field is refused by the server ("Property `embed.from` can only refer to string,
+  string array or image (for supported models) fields."). A document whose source fields are empty
+  still gets a vector.
+- **Refusals while creating an embed field** (P1 f): a refused key, an unknown provider model and an
+  unreachable provider all answer **400 `OpenAI API error: <provider's message>`** (the stub's 401 and
+  404 are not passed through): the key → the provider's own wording (OpenAI: "Incorrect API key
+  provided"); unknown model → "The model `x` does not exist"; a closed port → `OpenAI API error: `
+  and nothing after; an unresolvable host → `OpenAI API error: {"message": "Bad request."}`. A missing
+  `api_key` → "Property `embed.model_config.api_key is missing or is not a string.". Built-in: an
+  unknown `ts/` model → **404 "Model not found"**; an unknown namespace (`vertex/x`) → "Model file not
+  found". A refused create leaves nothing behind. Creating a provider field costs one validation call
+  (input `"typesense"`).
+- **Embedding failures during an import are per document, inside an HTTP 200**: `success: false`,
+  `code` 500 (provider error), 408 (`"API timeout."`) or the provider's, with `embedding_error`; the
+  documents that embedded stay. Typesense batches remote calls itself (200 inputs by default) and
+  honours the import parameters `remote_embedding_batch_size`, `remote_embedding_timeout_ms` and
+  `remote_embedding_num_tries`.
+- **The built-in model memory check reads the whole host, never a container's limit** (P1 e). It
+  refuses (400 "Memory required to load the model exceeds free memory available.") when *used RAM +
+  used swap* (`sysinfo()`, less jemalloc's unused reserve) + 1.15 × the model file reaches total RAM
+  (`embedder_manager.cpp` 153-162, v30.0). On a Docker VM shared with other containers and deep in swap
+  it refused a 128 MB model at a 4 GB container limit (used 21.3 GB "of" 12.6 GB);
+  `TYPESENSE_SKIP_MEM_CHECK=1` turns it off. **Below the real floor in a memory-limited container there
+  is no refusal: the whole server is OOM-killed (exit 137)**, every collection's search with it.
+- **A built-in model's floor is about 320 MB for an otherwise empty server** (P1 e, 6 Nov 2026, swap
+  off): `ts/all-MiniLM-L12-v2` was OOM-killed loading at 256 MB and ran at 320 MB; `ts/e5-small` loaded
+  at 256 MB, died on its first import, and ran at 320 MB. Loaded on an idle server L12 added ~190 MB and
+  e5-small ~160 MB (both 128 MB files, 384 dimensions, `/data/models/ts_<name>`); both loaded with
+  1,000 docs of ~200 words peaked at 588 MB. A collection's own data comes on top.
+- **Built-in embedding throughput on CPU is about 13 documents a second** (P1 f): 2.5-6 s per import
+  batch of 50 docs of ~200 words, both models alike (10 CPUs on a shared, swapping VM: a floor, not a
+  promise). The first hybrid search after a model loads takes 0.1 s (L12) to 1 s (e5-small); later ones
+  4-73 ms on 1,000 docs, against 4-10 ms word-only.
+
 ### Tooling
 
 - **Craft 5's `TestSetup::configureCraft()` needs `CRAFT_ROOT_PATH` and `CRAFT_TESTS_PATH` defined,
