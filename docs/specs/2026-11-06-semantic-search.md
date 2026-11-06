@@ -1,8 +1,8 @@
 ---
 spec: Semantic search
 slug: semantic-search
-status: draft
-version: 0.1
+status: approved
+version: 1.0
 date: 2026-11-06
 author: Claude, with Sam Birch
 client: webdna (Plugin Store product); first site St Monica Trust
@@ -13,7 +13,7 @@ related: [_scope/semantic-search.md, 2026-09-30-typesense-sync.md, 2026-10-29-ty
 
 # Semantic search
 
-> **Status:** draft - **Version:** 0.1 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.3.0
+> **Status:** approved (Sam, 6 Nov 2026) - **Version:** 1.0 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.3.0
 > A visitor who searches in their own words finds the page they meant even when it shares none of
 > those words, while a search for a page's exact title still puts that page first.
 
@@ -537,3 +537,4 @@ docker compose run --rm php php craft typesense-sync/collections/apply --dry-run
 | Date | Version | Change | By |
 |---|---|---|---|
 | 2026-11-06 | 0.1 | First draft from the scope note and Sam's answers: St Monica first on a built-in model; provider accounts are the client's; a `semantic` key; the blend in the key; tuned thresholds; replay as the proof | Claude, with Sam Birch |
+| 2026-11-06 | 1.0 | Approved by Sam. Appendix A rows 1-4 stay open: each blocks a named task or St Monica's switch-on, not the start of the build | Claude, with Sam Birch |
