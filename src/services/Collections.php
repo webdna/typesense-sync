@@ -1034,6 +1034,29 @@ class Collections extends Component
     }
 
     /**
+     * A schema or alter payload with every meaning field's provider key replaced by `***`, so
+     * what a result carries (and `apply --dry-run` prints) never holds the key (BR-4). The request
+     * sent to Typesense is built separately and keeps the real one.
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    private static function maskedPayload(array $payload): array
+    {
+        if (!is_array($payload['fields'] ?? null)) {
+            return $payload;
+        }
+
+        foreach ($payload['fields'] as $i => $field) {
+            if (is_array($field) && isset($field['embed']['model_config']['api_key'])) {
+                $payload['fields'][$i]['embed']['model_config']['api_key'] = '***';
+            }
+        }
+
+        return $payload;
+    }
+
+    /**
      * @param array<string, mixed>|null $payload
      * @return array{action: string, collection: ?string, payload: ?array<string, mixed>, message: string, reindex: bool}
      */
@@ -1042,7 +1065,7 @@ class Collections extends Component
         return [
             'action' => $action,
             'collection' => $collection,
-            'payload' => $payload,
+            'payload' => $payload === null ? null : self::maskedPayload($payload),
             'message' => $message,
             'reindex' => $reindex,
         ];

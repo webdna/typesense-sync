@@ -461,9 +461,11 @@ and 4 are independent and may run in either order.
       "meaning settings changed (<keys>)", named by the `semantic` keys (`from, model, url,
       indexingPrefix, queryPrefix`, KEYS order). The field stays in `added` / `changed` as well, so
       status still lists it. Keyed on `embed`, not the name, so any embed field is never altered in.
-      Removing `semantic` is the existing alter (drop, no reindex). **Until 2.3 lands, `apply
-      --dry-run` prints a provider model's resolved key in the create payload**
-      (`CollectionsController.php:414`): 2.3 is next for that reason. Read-back fixture in the unit
+      Removing `semantic` is the existing alter (drop, no reindex). **`Collections::result()` masks
+      every meaning field's `api_key` as `***`** (`maskedPayload()`), so `apply --dry-run`'s printed
+      create payload (`CollectionsController.php:414`) never holds the key; the schema sent to the
+      server is a separate array and keeps it (closed in a follow-up commit after a security
+      review; 2.3's general scrubber still covers refusals and messages). Read-back fixture in the unit
       test is 30.0's own (captured 6 Nov). Tests: 11 in unit `CollectionsTest`, 2 in integration
       `CollectionsTest` (regression row 1 on 30.0 + the stub; adding refused and left unaltered;
       removing alters). Mutations caught: comparing `api_key` (5 fail), no "added" reason (2),

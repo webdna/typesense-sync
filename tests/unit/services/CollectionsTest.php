@@ -246,6 +246,29 @@ class CollectionsTest extends Unit
         $this->assertSame(['GET /aliases/test_content', 'GET /collections'], $this->paths());
     }
 
+    public function testACreatesPayloadNeverCarriesTheProviderKeyButTheServerGetsIt(): void
+    {
+        $_SERVER['TS_UNIT_EMBED_KEY'] = 'sk-unit-secret-1234';
+        $this->useSettings($this->settings(['semantic' => $this->providerSemantic()]));
+
+        $this->respond($this->notFound(), $this->json([]));
+        $dryRun = $this->collections()->apply('content', true);
+
+        $this->assertStringNotContainsString('sk-unit-secret-1234', (string)json_encode($dryRun), 'apply --dry-run prints this payload (BR-4)');
+        $this->assertSame('***', $this->byName($dryRun['payload']['fields'])['embedding']['embed']['model_config']['api_key']);
+
+        $this->http->history = [];
+        $this->respond($this->notFound(), $this->json([]));
+        $this->respond($this->json(['name' => 'test_content_rules', 'items' => []]), $this->json(['items' => []]));
+        $this->respond($this->json(['name' => 'test_content_1']), $this->json(['name' => 'test_content']));
+        $created = $this->collections()->apply('content');
+
+        $this->assertSame(Collections::ACTION_CREATE, $created['action'], $created['message']);
+        $this->assertStringNotContainsString('sk-unit-secret-1234', (string)json_encode($created));
+        $sent = $this->byName($this->sent(4)['fields']);
+        $this->assertSame('sk-unit-secret-1234', $sent['embedding']['embed']['model_config']['api_key'], 'the server needs the real key');
+    }
+
     public function testApplyRefusesWhenTheLiveNameIsARealCollection(): void
     {
         $this->respond($this->notFound(), $this->json([['name' => 'test_content']]));
