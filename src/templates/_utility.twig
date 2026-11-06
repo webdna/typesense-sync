@@ -8,9 +8,11 @@
   Test hooks (spec §7): data-collection="<handle>" on each collection row, data-ts-action="<action>"
   on each button; data-ts-section="analytics" on the analytics pane, data-analytics-rule="<handle>"
   on each rule row, data-ts-analytics="missing|differs|ok" on its state; data-ts-set="<kind>" on each
-  rule/synonym/stopwords set row with data-ts-set-state="in-step|not-live|out-of-step|unknown",
+  rule/synonym set row with data-ts-set-state="in-step|not-live|out-of-step|unknown",
   data-ts-preset="<handle>" with data-ts-preset-state="in-step|differs|missing|refused" on each preset
-  row, data-ts-unmanaged-presets on the presets not in config, data-ts-also-linked on the foreign links, data-ts-section="orphans" and data-orphan="<handle>".
+  row, data-ts-pick-state="none|set|missing" on each collection's stopwords row,
+  data-ts-shipped-stopwords="present|missing|unknown" on the common_en line,
+  data-ts-unmanaged-presets on the presets not in config, data-ts-also-linked on the foreign links, data-ts-section="orphans" and data-orphan="<handle>".
 #}
 {% import '_includes/forms.twig' as forms %}
 
@@ -68,6 +70,19 @@
     <p>
       {{ 'No collections declared.'|t('typesense-sync') }}
       {{ 'Copy an example from the plugin’s examples/config folder to config/typesense-sync.php to start.'|t('typesense-sync') }}
+    </p>
+  {% endif %}
+
+  {% if stopwords %}
+    {% set shipped = stopwords.shipped is same as(true) ? 'present' : (stopwords.shipped is same as(false) ? 'missing' : 'unknown') %}
+    <p data-ts-shipped-stopwords="{{ shipped }}">
+      {% if shipped == 'present' %}
+        <span class="light">{{ 'The shipped stopword set {name} is on the server.'|t('typesense-sync', {name: 'common_en'}) }}</span>
+      {% elseif shipped == 'missing' %}
+        <span class="warning">{{ 'The shipped stopword set {name} is not on the server. `craft typesense-sync/collections/apply` creates it.'|t('typesense-sync', {name: 'common_en'}) }}</span>
+      {% else %}
+        <span class="error">{{ 'Can’t check the stopword sets: {reason}'|t('typesense-sync', {reason: stopwords.error}) }}</span>
+      {% endif %}
     </p>
   {% endif %}
 
@@ -136,7 +151,7 @@
             </tr>
             {% for kind, set in row.sets %}
               <tr data-ts-set="{{ kind }}" data-ts-set-state="{{ set.state }}">
-                <th scope="row">{{ {rules: 'Rules'|t('typesense-sync'), synonyms: 'Synonyms'|t('typesense-sync'), stopwords: 'Stopwords'|t('typesense-sync')}[kind] }}</th>
+                <th scope="row">{{ {rules: 'Rules'|t('typesense-sync'), synonyms: 'Synonyms'|t('typesense-sync')}[kind] }}</th>
                 <td>
                   <code class="light">{{ set.name }}</code>
                   {% if set.state == 'in-step' %}
@@ -151,6 +166,21 @@
                 </td>
               </tr>
             {% endfor %}
+            {% if row.pick %}
+              <tr data-ts-pick-state="{{ row.pick.state }}">
+                <th scope="row">{{ 'Stopwords'|t('typesense-sync') }}</th>
+                <td>
+                  {% if row.pick.state == 'none' %}
+                    <span class="light">{{ 'None'|t('typesense-sync') }}</span>
+                  {% elseif row.pick.state == 'missing' %}
+                    <code class="light">{{ row.pick.set }}</code>
+                    <span class="error">{{ row.pick.message }}</span>
+                  {% else %}
+                    <code class="light">{{ row.pick.set }}</code>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endif %}
             {% for preset in row.presets %}
               <tr data-ts-preset="{{ preset.handle }}" data-ts-preset-state="{{ preset.state }}">
                 <th scope="row">{{ 'Preset {handle}'|t('typesense-sync', {handle: preset.handle}) }}</th>
@@ -311,12 +341,12 @@
 {% if orphans %}
   <div class="pane" data-ts-section="orphans">
     <h2>{{ 'Rules for undeclared collections'|t('typesense-sync') }}</h2>
-    <p class="light">{{ 'These collections are no longer in config/typesense-sync.php. Their rules, synonyms, stopwords and search counts are kept, not shown and not pushed.'|t('typesense-sync') }}</p>
+    <p class="light">{{ 'These collections are no longer in config/typesense-sync.php. Their rules, synonyms, stopword picks and search counts are kept, not shown and not pushed.'|t('typesense-sync') }}</p>
     <ul>
       {% for handle, counts in orphans %}
         <li data-orphan="{{ handle }}">
           <strong>{{ handle }}</strong>:
-          {{ '{rules, plural, =1{1 rule} other{# rules}}, {synonyms, plural, =1{1 synonym group} other{# synonym groups}}, {stopwords, plural, =1{1 stopword} other{# stopwords}}, {searchCounts, plural, =1{1 search count} other{# search counts}}'|t('typesense-sync', {rules: counts.rules, synonyms: counts.synonyms, stopwords: counts.stopwords, searchCounts: counts.searchCounts}) }}
+          {{ '{rules, plural, =1{1 rule} other{# rules}}, {synonyms, plural, =1{1 synonym group} other{# synonym groups}}, {stopwords, plural, =1{1 stopword pick} other{# stopword picks}}, {searchCounts, plural, =1{1 search count} other{# search counts}}'|t('typesense-sync', {rules: counts.rules, synonyms: counts.synonyms, stopwords: counts.stopwords, searchCounts: counts.searchCounts}) }}
           <code class="light">php craft typesense-sync/rules/prune {{ handle }} --confirm={{ handle }}</code>
         </li>
       {% endfor %}

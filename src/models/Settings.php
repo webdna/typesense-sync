@@ -30,6 +30,14 @@ class Settings extends Model
     public const FILE_ONLY = ['collections', 'sources', 'analytics'];
 
     /**
+     * Collection handles the Typesense section's own screens take (insights BR-26):
+     * `admin/typesense/<handle>` would never reach the collection.
+     *
+     * @since 1.2.0
+     */
+    public const RESERVED_HANDLES = ['stopwords'];
+
+    /**
      * Keys the `analytics` array may carry.
      */
     public const ANALYTICS_KEYS = ['enabled', 'eventsKey', 'ignoreQueries', 'insightsLimit', 'rules'];
@@ -705,6 +713,12 @@ class Settings extends Model
             if (!is_string($handle) || $handle === '' || !is_array($config)) {
                 $errors[] = Craft::t('typesense-sync', 'Collection "{handle}" must be an array keyed by a handle.', ['handle' => (string)$handle]);
                 continue;
+            }
+
+            // Insights BR-26: `admin/typesense/stopwords` is the Stopwords screen, so a
+            // collection under that handle could never be reached in the section.
+            if (in_array($handle, self::RESERVED_HANDLES, true)) {
+                $errors[] = Craft::t('typesense-sync', 'Collection "{handle}" uses a handle the Typesense section keeps for its own screen; rename it.', ['handle' => $handle]);
             }
 
             foreach (array_diff(array_keys($config), CollectionConfig::KEYS) as $key) {

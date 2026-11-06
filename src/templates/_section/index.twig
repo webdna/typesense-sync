@@ -1,9 +1,11 @@
 {#
-  The declared collections with their rule, synonym and stopword counts and the state of each set; with one
-  collection the section opens straight on it (RulesController::actionCollections()).
+  The declared collections with their rule and synonym counts, their stopword pick (the set's name, None,
+  or missing: insights BR-5) and the state of each set; with one collection the section opens straight on
+  it (RulesController::actionCollections()).
 
   Test hooks: data-ts-section="empty|collections", data-collection="<handle>" on each row,
-  data-ts-set="<kind>" with data-ts-set-state on each state.
+  data-ts-set="<kind>" with data-ts-set-state on each state, data-ts-pick-state="none|set|missing" on the
+  Stopwords cell (absent when the pick could not be read).
 #}
 {% extends '_layouts/cp' %}
 
@@ -17,7 +19,6 @@
 {% set kindLabels = {
   rules: 'Rules'|t('typesense-sync'),
   synonyms: 'Synonyms'|t('typesense-sync'),
-  stopwords: 'Stopwords'|t('typesense-sync'),
 } %}
 {% set stateClasses = {'in-step': 'enabled', 'not-live': 'pending', 'out-of-step': 'pending', 'unknown': 'disabled'} %}
 
@@ -44,7 +45,19 @@
             <th scope="row"><a href="{{ item.url }}">{{ item.handle }}</a></th>
             <td>{{ item.rules }}</td>
             <td>{{ item.synonyms }}</td>
-            <td>{{ item.stopwords }}</td>
+            {% if item.pick %}
+              <td data-ts-pick-state="{{ item.pick.state }}">
+                {%- if item.pick.state == 'none' -%}
+                  <span class="light">{{ 'None'|t('typesense-sync') }}</span>
+                {%- elseif item.pick.state == 'missing' -%}
+                  <span class="error">{{ item.pick.set }}: {{ 'missing'|t('typesense-sync') }}</span>
+                {%- else -%}
+                  {{ item.pick.set }}
+                {%- endif -%}
+              </td>
+            {% else %}
+              <td></td>
+            {% endif %}
             <td>
               {% for kind, row in item.state %}
                 <span class="flex flex-nowrap" data-ts-set="{{ kind }}" data-ts-set-state="{{ row.state }}">

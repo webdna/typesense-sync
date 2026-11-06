@@ -10,6 +10,7 @@ use webdna\typesensesync\console\Controller;
 use webdna\typesensesync\services\Collections;
 use webdna\typesensesync\services\Presets;
 use webdna\typesensesync\services\Rules;
+use webdna\typesensesync\services\Stopwords;
 use yii\console\ExitCode;
 
 /**
@@ -31,6 +32,12 @@ class CollectionsController extends Controller
      * @var bool Say what apply would send, and send nothing.
      */
     public bool $dryRun = false;
+
+    /**
+     * @var array<string, array{state: string, set: ?string, message: ?string}> Each collection's
+     * stopword pick, read once for status.
+     */
+    private array $stopwordStates = [];
 
     public function options($actionID): array
     {
@@ -59,6 +66,14 @@ class CollectionsController extends Controller
 
         $ok = true;
 
+        try {
+            $this->stopwordStates = self::plugin()->stopwords->states();
+        } catch (Throwable $e) {
+            $this->stderr($e->getMessage() . "\n", Console::FG_RED);
+            $this->stopwordStates = [];
+            $ok = false;
+        }
+
         foreach ($handles as $handle) {
             $ok = $this->status($handle) && $ok;
         }
@@ -70,7 +85,9 @@ class CollectionsController extends Controller
 
     /**
      * Create missing collections, or alter live ones in place to match the config, then push their
-     * sets, presets and analytics rules. Run it on every deploy, after `craft up`.
+     * sets, presets and analytics rules. Creates the shipped `common_en` stopword set when the
+     * server has none, and fails when a collection's picked stopword set is missing. Run it on
+     * every deploy, after `craft up`.
      *
      * Never reindexes; says when one is needed. --dry-run prints what would be sent.
      */
@@ -91,7 +108,9 @@ class CollectionsController extends Controller
             return ExitCode::UNSPECIFIED_ERROR;
         }
 
-        $ok = true;
+        // Insights BR-4, BR-5: first, so a missing common_en pick heals itself before anything
+        // else, and a run with any other missing pick exits 1.
+        $ok = $this->applyStopwords($this->dryRun, $handles, Craft::t('typesense-sync', 'Stopwords'));
 
         foreach ($handles as $handle) {
             $ok = $this->apply($handle) && $ok;
@@ -237,8 +256,34 @@ class CollectionsController extends Controller
         }
 
         $setsOk = $this->setsStatus($handle, $diff);
+        $presetsOk = $this->presetsStatus($handle);
 
-        return $this->presetsStatus($handle) && $setsOk;
+        return $this->stopwordsStatus($handle) && $presetsOk && $setsOk;
+    }
+
+    /**
+     * The collection's stopword pick: none, the set, or BR-5's missing message, which fails the
+     * status (insights BR-5).
+     */
+    private function stopwordsStatus(string $handle): bool
+    {
+        $row = $this->stopwordStates[$handle] ?? null;
+
+        if ($row === null) {
+            return true;
+        }
+
+        $line = '  ' . Craft::t('typesense-sync', 'stopwords: {pick}', ['pick' => Stopwords::describeState($row)]) . "\n";
+
+        if ($row['state'] === Stopwords::STATE_MISSING) {
+            $this->stderr($line, Console::FG_RED);
+
+            return false;
+        }
+
+        $this->stdout($line, $row['state'] === Stopwords::STATE_SET ? Console::FG_GREEN : Console::FG_GREY);
+
+        return true;
     }
 
     /**
@@ -325,7 +370,7 @@ class CollectionsController extends Controller
         }
 
         foreach ($states as $kind => $row) {
-            $this->stdout('  ' . $row['name'] . ': ' . Rules::describeState($row, $kind) . "\n", match ($row['state']) {
+            $this->stdout('  ' . $row['name'] . ': ' . Rules::describeState($row) . "\n", match ($row['state']) {
                 Rules::STATE_IN_STEP => Console::FG_GREEN,
                 Rules::STATE_UNKNOWN => Console::FG_RED,
                 default => Console::FG_YELLOW,
@@ -414,7 +459,7 @@ class CollectionsController extends Controller
     }
 
     /**
-     * Push the collection's rule, synonym and stopwords sets when Typesense's differ from Craft's (BR-15).
+     * Push the collection's rule and synonym sets when Typesense's differ from Craft's (BR-15).
      * Nothing to do where apply left no live collection to search.
      */
     private function applySets(string $handle, string $action): bool

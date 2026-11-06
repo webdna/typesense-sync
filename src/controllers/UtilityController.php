@@ -147,7 +147,7 @@ class UtilityController extends Controller
             } catch (Throwable $e) {
                 Craft::error(sprintf('Pushing the rules of "%s" failed: %s', $handle, $e->getMessage()), TypesenseSync::HANDLE);
 
-                return $this->asFailure(Craft::t('typesense-sync', 'Could not push the rules, synonyms and stopwords of “{collection}”: {message}', [
+                return $this->asFailure(Craft::t('typesense-sync', 'Could not push the rules and synonyms of “{collection}”: {message}', [
                     'collection' => $handle,
                     'message' => $e->getMessage(),
                 ]));

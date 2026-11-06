@@ -149,9 +149,8 @@ class Search extends Component
      * `filter_by` ANDs the collection's publication window (unless its config turns it off), the
      * caller's filter and every filter added by EVENT_DEFINE_SCOPED_KEY, each in parentheses so an
      * `||` in one cannot widen another. `exclude_fields` is the collection's config plus the
-     * caller's and the handlers' additions. `stopwords` is the collection's stopwords set, always,
-     * so stopwords apply with no front-end change and the browser cannot switch them off (BR-3).
-     * `preset` is the caller's `preset` (a handle the collection declares) or else the collection's
+     * caller's and the handlers' additions. `stopwords` is reserved: neither caller nor handler can
+     * set it (BR-3). `preset` is the caller's `preset` (a handle the collection declares) or else the collection's
      * `search.preset`, as its name on the server, and `''` when neither names one (BR-10). A
      * parameter the browser sends still overrides the preset's value for it, which is Typesense's
      * own precedence; a request's own `preset=` is ignored. `expires_at` is now + TTL.
@@ -230,10 +229,7 @@ class Search extends Component
             $embedded['exclude_fields'] = implode(',', $exclude);
         }
 
-        // Never left out, even with no stopwords: the set always exists (BR-1), and leaving it out
-        // would let a request's own `stopwords=` choose a set.
-        $embedded['stopwords'] = $this->plugin()->rules->setName($handle, Rules::KIND_STOPWORDS);
-        // Never left out either: an empty name stops a request's own `preset=` choosing one, which
+        // Never left out: an empty name stops a request's own `preset=` choosing one, which
         // a key with no `preset` would let it do (probed on 30.0, 5 Nov 2026).
         $embedded['preset'] = $preset;
         $embedded['expires_at'] = $now + $this->ttl($params);

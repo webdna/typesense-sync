@@ -16,17 +16,15 @@ use Throwable;
 use webdna\typesensesync\errors\SyncException;
 use webdna\typesensesync\helpers\Commerce;
 use webdna\typesensesync\models\Rule;
-use webdna\typesensesync\models\Stopword;
 use webdna\typesensesync\models\SynonymGroup;
 use webdna\typesensesync\records\RuleRecord;
-use webdna\typesensesync\records\StopwordRecord;
 use webdna\typesensesync\records\SynonymRecord;
 use webdna\typesensesync\TypesenseSync;
 use yii\base\InvalidConfigException;
 
 /**
- * Moves a collection's rules, synonyms and stopwords between environments as a file (BR-16,
- * BR-17; insights BR-5), and brings a set made by hand in Typesense under the plugin (adopt, BR-18).
+ * Moves a collection's rules and synonyms between environments as a file (BR-16, BR-17), and
+ * brings a set made by hand in Typesense under the plugin (adopt, BR-18).
  *
  * An element id means nothing on another environment, so each pinned or hidden element travels as
  * a reference — its uid, and its type, site, section (or group, or product type) and slug, or a
@@ -35,8 +33,7 @@ use yii\base\InvalidConfigException;
  * pin or hide is left out with it.
  *
  * Import replaces the collection's rows in one transaction: a file refused part-way changes
- * nothing. Stopwords are replaced only when the file has a `stopwords` key, so a file exported
- * by 1.1 leaves them as they are. Like every row write, it does not push; the caller does (BR-4).
+ * nothing. Like every row write, it does not push; the caller does (BR-4).
  *
  * @since 1.1.0
  */
@@ -66,9 +63,7 @@ class RulesTransfer extends Component
     ];
 
     /**
-     * One collection's rules and synonyms, in order, with every element as a reference, and its
-     * stopwords, alphabetical (insights BR-5). The placeholder an empty set is pushed as is never a
-     * stopword, so it is never exported.
+     * One collection's rules and synonyms, in order, with every element as a reference.
      *
      * @return array{data: array<string, mixed>, leftOut: list<string>} `leftOut` names each element
      * that no longer feeds the collection and so is not in the export.
@@ -120,18 +115,12 @@ class RulesTransfer extends Component
             'enabled' => $group->enabled,
         ], $rules->getSynonymGroups($collection));
 
-        $stopwords = array_values(array_diff(
-            array_map(fn(Stopword $stopword) => $stopword->word, $rules->getStopwords($collection)),
-            [Rules::EMPTY_STOPWORD],
-        ));
-
         return [
             'data' => [
                 'version' => self::VERSION,
                 'collection' => $collection,
                 'rules' => $exported,
                 'synonyms' => $synonyms,
-                'stopwords' => $stopwords,
             ],
             'leftOut' => $leftOut,
         ];
@@ -139,11 +128,9 @@ class RulesTransfer extends Component
 
     /**
      * Read an export file's contents, refusing anything that is not a whole version-1 export, so a
-     * bad file is turned away before anything is changed (TN-11). `stopwords` was added in 1.2
-     * within version 1: a file without it is whole, and its stopwords, when present, must be a list
-     * of strings.
+     * bad file is turned away before anything is changed (TN-11).
      *
-     * @return array{version: int, collection: string, rules: list<array<string, mixed>>, synonyms: list<array<string, mixed>>, stopwords?: list<string>}
+     * @return array{version: int, collection: string, rules: list<array<string, mixed>>, synonyms: list<array<string, mixed>>}
      * @throws InvalidArgumentException naming what is wrong.
      */
     public function read(string $json): array
@@ -174,24 +161,17 @@ class RulesTransfer extends Component
             }
         }
 
-        if (array_key_exists('stopwords', $data) && (!self::isList($data['stopwords']) || array_filter($data['stopwords'], fn($word) => !is_string($word)) !== [])) {
-            throw new InvalidArgumentException(Craft::t('typesense-sync', 'The file’s stopwords must be a list of words.'));
-        }
-
-        /** @var array{version: int, collection: string, rules: list<array<string, mixed>>, synonyms: list<array<string, mixed>>, stopwords?: list<string>} $data */
+        /** @var array{version: int, collection: string, rules: list<array<string, mixed>>, synonyms: list<array<string, mixed>>} $data */
         return $data;
     }
 
     /**
-     * Replace a collection's rules and synonyms with a read export's, and its stopwords when the
-     * file has the key (insights BR-5). All or nothing: a row the file holds that would be refused
-     * in the CP (BR-6, BR-7, BR-10, BR-11; a stopword breaking insights BR-2) refuses the import
-     * and changes nothing. Does not push.
+     * Replace a collection's rules and synonyms with a read export's. All or nothing: a row the
+     * file holds that would be refused in the CP (BR-6, BR-7, BR-10, BR-11) refuses the import and
+     * changes nothing. Does not push.
      *
-     * @param array{version: int, collection: string, rules: list<array<string, mixed>>, synonyms: list<array<string, mixed>>, stopwords?: list<string>} $data From read().
-     * @return array{rules: int, synonyms: int, stopwords: ?int, leftOut: list<string>} The rows
-     * written, and what was left out. `stopwords` is null when the file has none and they were left
-     * as they are.
+     * @param array{version: int, collection: string, rules: list<array<string, mixed>>, synonyms: list<array<string, mixed>>} $data From read().
+     * @return array{rules: int, synonyms: int, leftOut: list<string>} The rows written, and what was left out.
      * @throws InvalidArgumentException when a row is refused.
      * @throws InvalidConfigException when the collection is undeclared.
      */
@@ -252,14 +232,6 @@ class RulesTransfer extends Component
             ]);
         }
 
-        // A 1.1 file has no key: its collection's stopwords stay as they are (BR-5).
-        $stopwords = null;
-
-        if (array_key_exists('stopwords', $data)) {
-            $words = array_diff(array_unique(array_map([Stopword::class, 'normalise'], $data['stopwords'])), ['', Rules::EMPTY_STOPWORD]);
-            $stopwords = array_map(fn(string $word) => new Stopword(['collection' => $collection, 'word' => $word]), array_values($words));
-        }
-
         $transaction = Craft::$app->getDb()->beginTransaction();
 
         try {
@@ -276,16 +248,6 @@ class RulesTransfer extends Component
                 }
             }
 
-            if ($stopwords !== null) {
-                StopwordRecord::deleteAll(['collection' => $collection]);
-
-                foreach ($stopwords as $stopword) {
-                    if (!$rules->saveStopword($stopword)) {
-                        throw new InvalidArgumentException(Craft::t('typesense-sync', 'Stopword “{word}” in the file was refused: {error}', ['word' => $stopword->word, 'error' => implode(' ', $stopword->getFirstErrors())]));
-                    }
-                }
-            }
-
             $transaction->commit();
         } catch (Throwable $e) {
             $transaction->rollBack();
@@ -295,12 +257,7 @@ class RulesTransfer extends Component
 
         $written = count(array_filter($models, fn($model) => $model instanceof Rule));
 
-        return [
-            'rules' => $written,
-            'synonyms' => count($models) - $written,
-            'stopwords' => $stopwords !== null ? count($stopwords) : null,
-            'leftOut' => $leftOut,
-        ];
+        return ['rules' => $written, 'synonyms' => count($models) - $written, 'leftOut' => $leftOut];
     }
 
     /**
@@ -311,13 +268,8 @@ class RulesTransfer extends Component
      * the CP would refuse (an existing rule's term, say) is listed and not written, so running it
      * again after a failure adopts nothing twice.
      *
-     * A stopwords set (insights BR-5) is never linked, so nothing is unlinked: its words are added
-     * after the collection's own, each refused one (insights BR-2) listed, and each the collection
-     * already has, compared as Typesense folds it, listed too.
-     *
-     * @param string $kind Rules::KIND_RULES for a curation set, Rules::KIND_SYNONYMS for a synonym
-     * set, Rules::KIND_STOPWORDS for a stopwords set.
-     * @return array{rules: int, synonyms: int, stopwords: int, skipped: list<string>, unlinked: bool, problem: ?string, warning: ?string}
+     * @param string $kind Rules::KIND_RULES for a curation set, Rules::KIND_SYNONYMS for a synonym set.
+     * @return array{rules: int, synonyms: int, skipped: list<string>, unlinked: bool, problem: ?string, warning: ?string}
      * `unlinked` is whether the live collection linked the source set and no longer does; `problem`
      * says why the run stopped short — the push failed (retry queued) or the unlink did — leaving
      * the source set linked; `warning` is set when the server does not report Also match synonyms.
@@ -337,15 +289,9 @@ class RulesTransfer extends Component
         $set = $rules->liveSet($kind, $name);
 
         if ($set === null) {
-            throw new InvalidArgumentException(match ($kind) {
-                Rules::KIND_RULES => Craft::t('typesense-sync', 'There is no curation set “{name}” in Typesense.', ['name' => $name]),
-                Rules::KIND_SYNONYMS => Craft::t('typesense-sync', 'There is no synonym set “{name}” in Typesense.', ['name' => $name]),
-                default => Craft::t('typesense-sync', 'There is no stopwords set “{name}” in Typesense.', ['name' => $name]),
-            });
-        }
-
-        if ($kind === Rules::KIND_STOPWORDS) {
-            return $this->adoptStopwords($collection, $set);
+            throw new InvalidArgumentException($kind === Rules::KIND_RULES
+                ? Craft::t('typesense-sync', 'There is no curation set “{name}” in Typesense.', ['name' => $name])
+                : Craft::t('typesense-sync', 'There is no synonym set “{name}” in Typesense.', ['name' => $name]));
         }
 
         // Typesense applies a set's items in lexical id order: keep that order.
@@ -395,7 +341,6 @@ class RulesTransfer extends Component
         $result = [
             Rules::KIND_RULES => $kind === Rules::KIND_RULES ? $written : 0,
             Rules::KIND_SYNONYMS => $kind === Rules::KIND_SYNONYMS ? $written : 0,
-            Rules::KIND_STOPWORDS => 0,
             'skipped' => $skipped,
             'unlinked' => false,
             'problem' => null,
@@ -500,64 +445,6 @@ class RulesTransfer extends Component
         }
 
         return $options;
-    }
-
-    /**
-     * Adopt's stopwords half (insights BR-5): add a set's words, alphabetical, that the collection
-     * does not have, then push. The placeholder an empty set is pushed as is not a word.
-     *
-     * Typesense 30.0 reads a set back already split into words, stripped of punctuation and folded
-     * (probed 5 Nov 2026), so a word it returns can only be refused for the cap; the BR-2 check is
-     * kept for a server that returns the words as written.
-     *
-     * @param array<string, mixed> $set The set as Rules::liveSet() returns it.
-     * @return array{rules: int, synonyms: int, stopwords: int, skipped: list<string>, unlinked: bool, problem: ?string, warning: ?string}
-     * @throws InvalidConfigException
-     */
-    private function adoptStopwords(string $collection, array $set): array
-    {
-        $rules = $this->rulesService();
-        $words = array_diff(array_unique(array_map([Stopword::class, 'normalise'], array_filter((array)($set['stopwords'] ?? []), 'is_string'))), ['', Rules::EMPTY_STOPWORD]);
-        sort($words, SORT_STRING);
-        $have = array_map(fn(Stopword $stopword) => Stopword::fold($stopword->word), $rules->getStopwords($collection));
-        $skipped = [];
-        $written = 0;
-        $transaction = Craft::$app->getDb()->beginTransaction();
-
-        try {
-            foreach ($words as $word) {
-                if (in_array(Stopword::fold($word), $have, true)) {
-                    $skipped[] = Craft::t('typesense-sync', '“{word}” is already a stopword here and was skipped.', ['word' => $word]);
-                    continue;
-                }
-
-                $stopword = new Stopword(['collection' => $collection, 'word' => $word]);
-
-                if (!$rules->saveStopword($stopword)) {
-                    $skipped[] = Craft::t('typesense-sync', '“{word}” was not adopted: {error}', ['word' => $word, 'error' => implode(' ', $stopword->getFirstErrors())]);
-                    continue;
-                }
-
-                $have[] = Stopword::fold($word);
-                $written++;
-            }
-
-            $transaction->commit();
-        } catch (Throwable $e) {
-            $transaction->rollBack();
-
-            throw $e;
-        }
-
-        return [
-            Rules::KIND_RULES => 0,
-            Rules::KIND_SYNONYMS => 0,
-            Rules::KIND_STOPWORDS => $written,
-            'skipped' => $skipped,
-            'unlinked' => false,
-            'problem' => $rules->pushOrQueue($collection),
-            'warning' => null,
-        ];
     }
 
     /**

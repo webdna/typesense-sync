@@ -9,10 +9,8 @@ use Typesense\Client as TypesenseClient;
 use Typesense\Exceptions\TypesenseClientError;
 use webdna\typesensesync\formatters\BaseFormatter;
 use webdna\typesensesync\models\Settings;
-use webdna\typesensesync\models\Stopword;
-use webdna\typesensesync\records\StopwordRecord;
+use webdna\typesensesync\records\StopwordPickRecord;
 use webdna\typesensesync\services\Presets;
-use webdna\typesensesync\services\Rules;
 use webdna\typesensesync\tests\fixtures\formatters\DocumentFormatter;
 use webdna\typesensesync\tests\Support\TestCollections;
 use webdna\typesensesync\TypesenseSync;
@@ -63,7 +61,7 @@ class SearchTest extends Unit
     protected function _after(): void
     {
         $this->plugin->search->setNow(null);
-        Db::delete(StopwordRecord::TABLE);
+        Db::delete(StopwordPickRecord::TABLE);
         TestCollections::deleteAll($this->admin, $this->prefix);
 
         if ($this->searchKeyId !== null) {
@@ -136,39 +134,6 @@ class SearchTest extends Unit
 
         $this->plugin->search->setNow(null);
         $this->assertSame(['live'], $this->ids((string)$this->plugin->search->scopedKey('content'), []));
-    }
-
-    public function testStopwordsApplyThroughTheKeyAndARequestCannotSwitchThemOff(): void
-    {
-        // TS-1 step 1: two documents sharing "the"; *the* saved and pushed. "garden shed" has no
-        // "the", so it matches "the garden" only when *the* is dropped: without it, step 2 and
-        // step 3 would pass with no stopwords at all (every token is required here).
-        $this->plugin->sync->import('content', [
-            $this->document('garden', 'the garden room', $this->now - 3600, BaseFormatter::FAR_FUTURE),
-            $this->document('shed', 'garden shed', $this->now - 3600, BaseFormatter::FAR_FUTURE),
-            $this->document('theatre', 'the theatre', $this->now - 3600, BaseFormatter::FAR_FUTURE),
-        ]);
-        $rules = $this->plugin->rules;
-        $stopword = new Stopword(['collection' => 'content', 'word' => 'the']);
-        $this->assertTrue($rules->saveStopword($stopword));
-        $rules->push('content');
-        $set = $rules->liveSet(Rules::KIND_STOPWORDS, $this->prefix . 'content_stopwords');
-        $this->assertSame(['the'], array_values(array_diff((array)($set['stopwords'] ?? []), [Rules::EMPTY_STOPWORD])));
-
-        // Step 2: a page key ignores *the*, so "the garden" is a search for "garden".
-        $key = (string)($this->plugin->search->searchConfig('content')['apiKey'] ?? '');
-        $this->assertSame(['garden', 'shed'], $this->ids($key, ['q' => 'the garden', 'drop_tokens_threshold' => 0]));
-
-        // Step 3: the request cannot remove the stopwords or name another set; the embedded value wins.
-        $this->assertSame(['garden', 'shed'], $this->ids($key, ['q' => 'the garden', 'drop_tokens_threshold' => 0, 'stopwords' => '']));
-        $this->assertSame(['garden', 'shed'], $this->ids($key, ['q' => 'the garden', 'drop_tokens_threshold' => 0, 'stopwords' => 'other']));
-
-        // Step 4: the word deleted and pushed; a new key searches "the" again and finds both.
-        $this->assertTrue($rules->deleteRow(Rules::KIND_STOPWORDS, (int)$stopword->id));
-        $rules->push('content');
-        $key = (string)$this->plugin->search->scopedKey('content');
-        $this->assertSame(['garden'], $this->ids($key, ['q' => 'the garden', 'drop_tokens_threshold' => 0]));
-        $this->assertSame(['garden', 'theatre'], $this->ids($key, ['q' => 'the', 'drop_tokens_threshold' => 0]));
     }
 
     public function testAPresetGovernsThePageSearchAndOnlyAnExplicitParameterOverridesIt(): void

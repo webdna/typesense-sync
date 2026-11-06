@@ -23,12 +23,12 @@ use webdna\typesensesync\jobs\PushRules;
 use webdna\typesensesync\migrations\Install;
 use webdna\typesensesync\models\Rule;
 use webdna\typesensesync\models\Settings;
-use webdna\typesensesync\models\Stopword;
+use webdna\typesensesync\models\StopwordSet;
 use webdna\typesensesync\models\SynonymGroup;
 use webdna\typesensesync\records\InsightsUpdateRecord;
 use webdna\typesensesync\records\RuleRecord;
 use webdna\typesensesync\records\SearchCountRecord;
-use webdna\typesensesync\records\StopwordRecord;
+use webdna\typesensesync\records\StopwordPickRecord;
 use webdna\typesensesync\records\SynonymRecord;
 use webdna\typesensesync\services\Collections;
 use webdna\typesensesync\services\Rules;
@@ -42,7 +42,7 @@ use yii\log\Logger;
  * The rules service against the real server: the sets it pushes, what search then does with them,
  * the state it reports, a set deleted without breaking search, and links that survive a rebuild
  * (TS-1, TS-3, TS-4, TS-5, TS-11, TN-5, TN-8, TN-9, TN-15; BR-1, 2, 3, 4, 5, 8, 9, 11, 12, 14, 20).
- * Stopwords, the third kind, are the insights spec's (TS-3, TN-3; its BR-1, BR-4, BR-6).
+ * A stopword pick is pruned with its collection's rows, its set never (insights BR-6).
  */
 class RulesTest extends Unit
 {
@@ -69,7 +69,7 @@ class RulesTest extends Unit
         Craft::$app->getCache()->flush();
         Db::delete(RuleRecord::TABLE);
         Db::delete(SynonymRecord::TABLE);
-        Db::delete(StopwordRecord::TABLE);
+        Db::delete(StopwordPickRecord::TABLE);
         Db::delete(SearchCountRecord::TABLE);
         Db::delete(InsightsUpdateRecord::TABLE);
 
@@ -90,7 +90,7 @@ class RulesTest extends Unit
     {
         Db::delete(RuleRecord::TABLE);
         Db::delete(SynonymRecord::TABLE);
-        Db::delete(StopwordRecord::TABLE);
+        Db::delete(StopwordPickRecord::TABLE);
         Db::delete(SearchCountRecord::TABLE);
         Db::delete(InsightsUpdateRecord::TABLE);
         Db::delete(Table::QUEUE);
@@ -396,113 +396,25 @@ class RulesTest extends Unit
         $this->assertSame([], $this->rules()->deleteSet(Rules::KIND_SYNONYMS, $name), 'a set already gone is not an error');
     }
 
-    // Stopwords (insights spec) -------------------------------------------------------------------
+    // Stopword picks and counts (insights spec) ----------------------------------------------------
 
-    public function testTheStopwordsSetIsMadeAtApplyAndPushedWhole(): void
+    public function testAnUndeclaredCollectionsPickAndCountsAreOrphanedAndPrunedAndTheSetIsKept(): void
     {
-        // Insights BR-1: apply made it before any word, holding the placeholder (30.0 refuses an
-        // empty list), and no collection links it (its BR-3).
-        $name = $this->prefix . 'content_stopwords';
-        $this->assertSame([Rules::EMPTY_STOPWORD], $this->liveStopwords());
-        $state = $this->rules()->state('content')[Rules::KIND_STOPWORDS];
-        $this->assertSame(Rules::STATE_IN_STEP, $state['state']);
-        $this->assertSame($name, $state['name']);
-        $this->assertTrue($state['linked']);
-        $schema = $this->admin->collections[$this->prefix . 'content_1']->retrieve();
-        $this->assertArrayNotHasKey('stopword_sets', $schema);
-        $this->assertNotContains($name, [...$schema['curation_sets'], ...$schema['synonym_sets']]);
-
-        foreach (['the', 'near', 'please'] as $word) {
-            $this->assertTrue($this->rules()->saveStopword(new Stopword(['collection' => 'content', 'word' => $word])));
-        }
-
-        $this->assertSame(['stopwords' => ['near', 'please', 'the']], $this->rules()->desiredSet('content', Rules::KIND_STOPWORDS));
-        $this->assertNull($this->rules()->pushOrQueue('content'));
-        $this->assertSame(['near', 'please', 'the'], $this->liveStopwords());
-
-        // A delete pushes the whole list again, and the last one leaves the placeholder.
-        foreach ($this->rules()->getStopwords('content') as $stopword) {
-            $this->assertTrue($this->rules()->deleteRow(Rules::KIND_STOPWORDS, (int)$stopword->id));
-            $this->assertNull($this->rules()->pushOrQueue('content'));
-        }
-
-        $this->assertSame([Rules::EMPTY_STOPWORD], $this->liveStopwords());
-        $this->assertSame(Rules::STATE_IN_STEP, $this->rules()->state('content')[Rules::KIND_STOPWORDS]['state']);
-    }
-
-    public function testAMissingOrEditedStopwordsSetIsReportedAndApplyPutsItBack(): void
-    {
-        // Insights BR-4 and TN-3.
-        $name = $this->prefix . 'content_stopwords';
-        $this->assertTrue($this->rules()->saveStopword(new Stopword(['collection' => 'content', 'word' => 'the'])));
-        $this->rules()->push('content');
-
-        // Edited in the dashboard: one word added.
-        $this->admin->stopwords->put(['name' => $name, 'stopwords' => ['the', 'near']]);
-        $state = $this->rules()->state('content')[Rules::KIND_STOPWORDS];
-        $this->assertSame(Rules::STATE_OUT_OF_STEP, $state['state']);
-        $this->assertSame(1, $state['differs']);
-        $this->assertTrue($this->rules()->apply('content')['pushed']);
-        $this->assertSame(['the'], $this->liveStopwords(), 'Craft wins');
-
-        // Deleted by hand: missing, and every search naming it fails until it is back (TN-3).
-        $this->admin->stopwords->delete($name);
-        $state = $this->rules()->state('content')[Rules::KIND_STOPWORDS];
-        $this->assertSame(Rules::STATE_NOT_LIVE, $state['state']);
-        $this->assertFalse($state['exists']);
-        $this->assertSame('missing', Rules::describeState($state));
-        $this->assertSame('Could not find the stopword set named `' . $name . '`.', $this->searchNamingStopwords($name));
-
-        $applied = $this->rules()->apply('content');
-        $this->assertTrue($applied['pushed']);
-        $this->assertStringContainsString($name . ' (missing)', $applied['message']);
-        $this->assertSame(['the'], $this->liveStopwords());
-        $this->assertNull($this->searchNamingStopwords($name), 'search answers again');
-        $this->assertFalse($this->rules()->apply('content')['pushed'], 'a second apply finds nothing');
-    }
-
-    public function testAFailedStopwordPushKeepsTheWordAndARetryMakesItLive(): void
-    {
-        // Insights TS-3, the service half (the flash is the tab's, task 1.4).
-        $this->useSettings($this->settings(values: ['port' => '1', 'connectTimeout' => 1, 'timeout' => 1]));
-        $this->assertTrue($this->rules()->saveStopword(new Stopword(['collection' => 'content', 'word' => 'the'])));
-
-        $this->assertNotNull($this->rules()->pushOrQueue('content'));
-        $this->assertSame(1, (int)StopwordRecord::find()->count(), 'the word is kept');
-        $this->assertSame(1, $this->countJobs(PushRules::class));
-
-        $this->useSettings($this->settings());
-        $this->assertSame(Rules::STATE_NOT_LIVE, $this->rules()->state('content')[Rules::KIND_STOPWORDS]['state'], 'not live while the retry waits');
-        $this->runQueue();
-
-        $this->assertSame(Rules::STATE_IN_STEP, $this->rules()->state('content')[Rules::KIND_STOPWORDS]['state']);
-        $this->assertSame(['the'], $this->liveStopwords());
-    }
-
-    public function testDeletingTheStopwordsSet(): void
-    {
-        $name = $this->prefix . 'content_stopwords';
-
-        $this->assertSame([], $this->rules()->deleteSet(Rules::KIND_STOPWORDS, $name), 'nothing to unlink');
-        $this->assertNull($this->rules()->liveSet(Rules::KIND_STOPWORDS, $name));
-        $this->assertSame([], $this->rules()->deleteSet(Rules::KIND_STOPWORDS, $name), 'a set already gone is not an error');
-    }
-
-    public function testAnUndeclaredCollectionsStopwordsAndCountsAreOrphanedAndPruned(): void
-    {
-        // Insights BR-6.
-        $this->assertTrue($this->rules()->saveStopword(new Stopword(['collection' => 'content', 'word' => 'the'])));
-        Db::insert(StopwordRecord::TABLE, ['collection' => 'gone', 'word' => 'the']);
-        Db::insert(StopwordRecord::TABLE, ['collection' => 'gone', 'word' => 'near']);
+        // Insights BR-6: the pick goes with the collection's rows; the set is the server's.
+        $set = $this->prefix . 'words';
+        $this->assertTrue(TypesenseSync::getInstance()->stopwords->saveSet(new StopwordSet(['name' => $set, 'words' => ['the']])));
+        Db::insert(StopwordPickRecord::TABLE, ['collection' => 'content', 'stopwordSet' => $set]);
+        Db::insert(StopwordPickRecord::TABLE, ['collection' => 'gone', 'stopwordSet' => $set]);
         Db::insert(SearchCountRecord::TABLE, ['collection' => 'gone', 'kind' => SearchCountRecord::KIND_POPULAR, 'query' => 'garden', 'day' => '2026-11-05', 'total' => 3, 'added' => 3]);
         Db::upsert(InsightsUpdateRecord::TABLE, ['collection' => 'gone', 'day' => '2026-11-05']);
         Db::upsert(InsightsUpdateRecord::TABLE, ['collection' => 'content', 'day' => '2026-11-05']);
 
-        $expected = ['rules' => 0, 'synonyms' => 0, 'stopwords' => 2, 'searchCounts' => 1];
+        $expected = ['rules' => 0, 'synonyms' => 0, 'stopwords' => 1, 'searchCounts' => 1];
         $this->assertSame(['gone' => $expected], $this->rules()->orphans());
         $this->assertSame($expected, $this->rules()->prune('gone'));
         $this->assertSame([], $this->rules()->orphans());
-        $this->assertSame(['the'], array_map(fn(Stopword $s) => $s->word, $this->rules()->getStopwords('content')), 'a declared collection keeps its words');
+        $this->assertSame(['content' => $set], TypesenseSync::getInstance()->stopwords->getPicks(), 'a declared collection keeps its pick');
+        $this->assertNotNull(TypesenseSync::getInstance()->stopwords->getSet($set), 'prune never deletes a set');
         $this->assertSame(['content'], (new Query())->select('collection')->from(InsightsUpdateRecord::TABLE)->column(), 'the record of its updates goes too, so a collection declared again starts afresh (BR-15)');
     }
 
@@ -630,33 +542,6 @@ class RulesTest extends Unit
         $this->assertNotNull($set, 'the set exists');
 
         return array_values((array)$set['items']);
-    }
-
-    /**
-     * @return list<string> The stopwords set's words as Typesense holds them, sorted.
-     */
-    private function liveStopwords(): array
-    {
-        $set = $this->rules()->liveSet(Rules::KIND_STOPWORDS, $this->prefix . 'content_stopwords');
-        $this->assertNotNull($set, 'the set exists');
-        $words = array_map('strval', (array)$set['stopwords']);
-        sort($words);
-
-        return $words;
-    }
-
-    /**
-     * A search naming a stopwords set: null when it answers, else Typesense's message.
-     */
-    private function searchNamingStopwords(string $name): ?string
-    {
-        try {
-            $this->admin->collections[$this->prefix . 'content']->documents->search(['q' => 'the', 'query_by' => 'title', 'stopwords' => $name]);
-        } catch (\Throwable $e) {
-            return $e->getMessage();
-        }
-
-        return null;
     }
 
     /**

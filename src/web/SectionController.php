@@ -6,9 +6,9 @@ use Craft;
 use craft\web\Controller;
 use Throwable;
 use webdna\typesensesync\models\Rule;
-use webdna\typesensesync\models\Stopword;
 use webdna\typesensesync\models\SynonymGroup;
 use webdna\typesensesync\services\Rules;
+use webdna\typesensesync\services\Stopwords;
 use webdna\typesensesync\TypesenseSync;
 use yii\web\BadRequestHttpException;
 use yii\web\ForbiddenHttpException;
@@ -16,7 +16,7 @@ use yii\web\NotFoundHttpException;
 use yii\web\Response;
 
 /**
- * What the Typesense section's controllers (rules, synonyms, stopwords, insights) share: who may ask, which collection is meant, and
+ * What the Typesense section's controllers (rules, synonyms, insights) share: who may ask, which collection is meant, and
  * how a write goes live.
  *
  * Every request is CP-only and needs its action's own permission (BR-13, BR-20): *Manage
@@ -72,7 +72,7 @@ abstract class SectionController extends Controller
 
     /**
      * The permissions that open an action, any one of them enough (BR-20). Every action of the
-     * rules, synonyms and stopwords needs *Manage Typesense rules*; a controller widens one
+     * rules and synonyms needs *Manage Typesense rules*; a controller widens one
      * action by overriding this, never by skipping the check.
      *
      * @return list<string>
@@ -98,7 +98,7 @@ abstract class SectionController extends Controller
     }
 
     /**
-     * Whether the signed-in user may manage rules, synonyms and stopwords: their tabs and the
+     * Whether the signed-in user may manage rules, synonyms and stopwords: their screens and the
      * Add buttons show only then (BR-20).
      *
      * @since 1.2.0
@@ -154,8 +154,7 @@ abstract class SectionController extends Controller
 
         return $this->goLive($row->collection, match ($this->kind()) {
             Rules::KIND_RULES => Craft::t('typesense-sync', 'Rule deleted.'),
-            Rules::KIND_SYNONYMS => Craft::t('typesense-sync', 'Synonym group deleted.'),
-            default => Craft::t('typesense-sync', 'Stopword deleted.'),
+            default => Craft::t('typesense-sync', 'Synonym group deleted.'),
         });
     }
 
@@ -275,13 +274,13 @@ abstract class SectionController extends Controller
      *
      * @throws NotFoundHttpException
      */
-    protected function requireRow(int $id): Rule|SynonymGroup|Stopword
+    protected function requireRow(int $id): Rule|SynonymGroup
     {
         $rules = self::plugin()->rules;
         $row = match ($this->kind()) {
             Rules::KIND_RULES => $rules->getRuleById($id),
             Rules::KIND_SYNONYMS => $rules->getSynonymGroupById($id),
-            default => $rules->getStopwordById($id),
+            default => null,
         };
 
         if ($row === null) {
@@ -316,15 +315,26 @@ abstract class SectionController extends Controller
 
     /**
      * Everything a collection's tab shows around its rows: the declared collections for the
-     * switcher, and the state of both sets for the banner. The state is the only thing read from
-     * Typesense, and a failure to read it is a state, never an error (BR-19). Without `$withState`
-     * nothing is read from Typesense and there is no banner: Insights shows no set state.
+     * switcher, and the state of both sets and the stopword pick for the banner. The state is the
+     * only thing read from Typesense, and a failure to read it is a state, never an error (BR-19).
+     * Without `$withState` nothing is read from Typesense and there is no banner: Insights shows
+     * no set state.
      *
      * @return array<string, mixed>
      */
     protected function tabVariables(string $collection, bool $withState = true): array
     {
         $rules = self::plugin()->rules;
+        $pick = null;
+
+        if ($withState) {
+            try {
+                $pick = self::plugin()->stopwords->state($collection);
+            } catch (Throwable $e) {
+                // Unreachable: the sets' own state says so, once.
+                Craft::warning(sprintf('Could not read the stopword pick of "%s": %s', $collection, $e->getMessage()), TypesenseSync::HANDLE);
+            }
+        }
 
         try {
             $state = $withState ? $rules->state($collection) : [];
@@ -346,19 +356,23 @@ abstract class SectionController extends Controller
             'kind' => $this->kind(),
             'canManageRules' => self::canManageRules(),
             'state' => $state,
-            'banner' => self::banner($state),
+            'banner' => self::banner($state, $pick),
+            'pick' => $pick,
             'sectionUri' => TypesenseSync::SECTION_URI,
         ];
     }
 
     /**
-     * The state banner's lines (§4 States), nothing while both sets are in step. `push` is whether
-     * *Push now* can help: never while Typesense cannot be asked.
+     * The state banner's lines (§4 States), nothing while both sets are in step and the stopword
+     * pick, if any, is on the server. `push` is whether *Push now* can help: never while Typesense
+     * cannot be asked, and never for a missing pick, which only recreating the set or picking
+     * another fixes (insights BR-5).
      *
      * @param array<string, array{state: string, exists: bool, linked: bool, differs: int, message: ?string}> $state
+     * @param array{state: string, set: ?string, message: ?string}|null $pick The collection's stopword pick, from `Stopwords::state()`.
      * @return array{lines: list<array{kind: string, state: string, text: string}>, push: bool}
      */
-    public static function banner(array $state): array
+    public static function banner(array $state, ?array $pick = null): array
     {
         $lines = [];
         $unknown = array_filter($state, fn(array $row) => $row['state'] === Rules::STATE_UNKNOWN);
@@ -372,11 +386,7 @@ abstract class SectionController extends Controller
         }
 
         foreach ($state as $kind => $row) {
-            $what = match ($kind) {
-                Rules::KIND_RULES => Craft::t('typesense-sync', 'Rules'),
-                Rules::KIND_SYNONYMS => Craft::t('typesense-sync', 'Synonyms'),
-                default => Craft::t('typesense-sync', 'Stopwords'),
-            };
+            $what = $kind === Rules::KIND_RULES ? Craft::t('typesense-sync', 'Rules') : Craft::t('typesense-sync', 'Synonyms');
             $text = match ($row['state']) {
                 Rules::STATE_UNKNOWN => Craft::t('typesense-sync', 'Can’t check {what} — Typesense is unreachable: {message}', ['what' => mb_strtolower($what), 'message' => (string)$row['message']]),
                 Rules::STATE_NOT_LIVE => Craft::t('typesense-sync', '{what} are saved but not live yet ({reason}). They go live on the next save, or now with Push now.', ['what' => $what, 'reason' => Rules::describeState($row)]),
@@ -389,9 +399,16 @@ abstract class SectionController extends Controller
             }
         }
 
+        if (($pick['state'] ?? null) === Stopwords::STATE_MISSING) {
+            $lines[] = ['kind' => 'stopwords', 'state' => Stopwords::STATE_MISSING, 'text' => Craft::t('typesense-sync', 'The stopword set {set} is {message}.', [
+                'set' => (string)$pick['set'],
+                'message' => (string)$pick['message'],
+            ])];
+        }
+
         return [
             'lines' => $lines,
-            'push' => array_filter($lines, fn(array $line) => $line['state'] !== Rules::STATE_UNKNOWN) !== [],
+            'push' => array_filter($lines, fn(array $line) => !in_array($line['state'], [Rules::STATE_UNKNOWN, Stopwords::STATE_MISSING], true)) !== [],
         ];
     }
 

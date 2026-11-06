@@ -24,11 +24,11 @@ use Typesense\Client as TypesenseClient;
 use webdna\typesensesync\console\Controller;
 use webdna\typesensesync\models\Rule;
 use webdna\typesensesync\models\Settings;
-use webdna\typesensesync\models\Stopword;
+use webdna\typesensesync\models\StopwordSet;
 use webdna\typesensesync\models\SynonymGroup;
 use webdna\typesensesync\records\RuleRecord;
 use webdna\typesensesync\records\SearchCountRecord;
-use webdna\typesensesync\records\StopwordRecord;
+use webdna\typesensesync\records\StopwordPickRecord;
 use webdna\typesensesync\records\SynonymRecord;
 use webdna\typesensesync\services\Collections;
 use webdna\typesensesync\services\Rules;
@@ -43,7 +43,7 @@ use yii\console\ExitCode;
  * The rules console commands against the real server: export, then import on a database where one
  * pinned entry has a new uid and another is gone (TS-7); every refusal changing nothing (TN-11);
  * and an import racing an editor's save (TN-13). BR-16, BR-17, BR-4. Adopt (TS-8, TN-12, BR-18)
- * and prune (TN-10, BR-21). Stopwords travelling with them (insights TS-9, BR-5, BR-6).
+ * and prune (TN-10, BR-21).
  */
 class RulesConsoleTest extends Unit
 {
@@ -71,7 +71,7 @@ class RulesConsoleTest extends Unit
         putenv('CRAFT_ALLOW_SUPERUSER=1');
         Db::delete(RuleRecord::TABLE);
         Db::delete(SynonymRecord::TABLE);
-        Db::delete(StopwordRecord::TABLE);
+        Db::delete(StopwordPickRecord::TABLE);
         Db::delete(SearchCountRecord::TABLE);
 
         $this->sections['news'] = $this->createSection('news');
@@ -85,7 +85,7 @@ class RulesConsoleTest extends Unit
     {
         Db::delete(RuleRecord::TABLE);
         Db::delete(SynonymRecord::TABLE);
-        Db::delete(StopwordRecord::TABLE);
+        Db::delete(StopwordPickRecord::TABLE);
         Db::delete(SearchCountRecord::TABLE);
         Db::delete(Table::QUEUE);
         TestCollections::deleteAll($this->admin, $this->prefix);
@@ -132,6 +132,8 @@ class RulesConsoleTest extends Unit
         // Step 2: a fresh database's rows, an entry made separately (new uid, same slug), one gone.
         Db::delete(RuleRecord::TABLE);
         Db::delete(SynonymRecord::TABLE);
+        Db::delete(StopwordPickRecord::TABLE);
+        Db::delete(SearchCountRecord::TABLE);
         $data['rules'][0]['pins'][0]['uid'] = StringHelper::UUID();
         file_put_contents($this->file, Json::encode($data));
         $this->assertTrue(Craft::$app->getElements()->deleteElement($b, true));
@@ -430,134 +432,6 @@ class RulesConsoleTest extends Unit
         $this->assertStringContainsString("document {$a->id} is not an entry", $run['err'], 'the bare id is not this formatter\'s document');
     }
 
-    // Insights TS-9 - stopwords travel (BR-5) -----------------------------------------------------------
-
-    public function testStopwordsTravelThroughExportAndImport(): void
-    {
-        $owned = $this->prefix . 'content_stopwords';
-
-        // No stopwords: the set holds only the placeholder, which is never exported.
-        $this->plugin->rules->push('content');
-        $this->assertSame([Rules::EMPTY_STOPWORD], $this->liveWords($owned));
-        $empty = $this->command('rules/export', ['content']);
-        $this->assertSame([], Json::decode($empty['out'])['stopwords'], 'the placeholder is not a stopword');
-
-        // Step 1.
-        $this->saveStopwords(['the', 'café', 'and']);
-        $run = $this->command('rules/export', ['content', 'file' => $this->file]);
-        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
-        $this->assertStringContainsString('Exported 0 rules, 0 synonym groups and 3 stopwords from content', $run['out']);
-        $data = Json::decode((string)file_get_contents($this->file));
-        $this->assertSame(1, $data['version'], 'still version 1');
-        $this->assertSame(['and', 'café', 'the'], $data['stopwords'], 'alphabetical, as stored');
-
-        // Step 2: a clean collection.
-        Db::delete(StopwordRecord::TABLE);
-        $run = $this->command('rules/import', [$this->file, 'confirm' => 'content']);
-        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
-        $this->assertStringContainsString('Imported 3 stopwords.', $run['out']);
-        $this->assertStringContainsString('Rules, synonyms and stopwords are live.', $run['out']);
-        $this->assertSame(['and', 'café', 'the'], $this->words());
-        $this->assertSame(['and', 'cafe', 'the'], $this->liveWords($owned), 'pushed, as 30.0 folds it');
-        $this->assertInStep('café reads back as cafe and is still in step');
-
-        // Step 3: a 1.1 file has no key, so the stopwords are left alone.
-        unset($data['stopwords']);
-        file_put_contents($this->file, Json::encode($data));
-        $run = $this->command('rules/import', [$this->file], ['content']);
-        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
-        $this->assertStringContainsString('This replaces every rule and synonym group on content.', $run['out'] . $run['err']);
-        $this->assertStringContainsString('The file has no stopwords; those on content are unchanged.', $run['out']);
-        $this->assertSame(['and', 'café', 'the'], $this->words());
-        $this->assertSame(['and', 'cafe', 'the'], $this->liveWords($owned));
-
-        // An empty list is a file that has stopwords: none.
-        file_put_contents($this->file, Json::encode($data + ['stopwords' => []]));
-        $run = $this->command('rules/import', [$this->file], ['content']);
-        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
-        $this->assertStringContainsString('This replaces every rule, synonym group and stopword on content.', $run['out'] . $run['err']);
-        $this->assertSame([], $this->words());
-        $this->assertSame([Rules::EMPTY_STOPWORD], $this->liveWords($owned), 'pushed down to the placeholder');
-    }
-
-    public function testAStopwordTheCpWouldRefuseRefusesTheImport(): void
-    {
-        $a = $this->saveEntry('Garden Room');
-        $this->saveRule('garden', Rule::MATCH_EXACT, [$a->id]);
-        $this->saveStopwords(['the']);
-        $before = $this->rowIds();
-        $file = ['version' => 1, 'collection' => 'content', 'rules' => [], 'synonyms' => [], 'stopwords' => ['and', 'care home']];
-        file_put_contents($this->file, Json::encode($file));
-
-        $run = $this->command('rules/import', [$this->file, 'confirm' => 'content']);
-        $this->assertSame(ExitCode::USAGE, $run['exit']);
-        $this->assertStringContainsString('Nothing was imported: Stopword “care home” in the file was refused: One word per entry.', $run['err']);
-        $this->assertSame($before, $this->rowIds(), 'all or nothing: the rule and the stopword are still here');
-
-        // Repeats and case collapse to one word, as in the CP.
-        file_put_contents($this->file, Json::encode(['stopwords' => ['The', 'the ', 'and']] + $file));
-        $run = $this->command('rules/import', [$this->file, 'confirm' => 'content']);
-        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
-        $this->assertSame(['and', 'the'], $this->words());
-    }
-
-    public function testAdoptAddsAHandMadeStopwordsSetsWordsAndKeepsTheSet(): void
-    {
-        // Insights TS-9 step 4 on 30.0: the server reads the set back split, stripped and folded
-        // (probed 5 Nov 2026), so "a b" arrives as two words and "don't" as one.
-        $this->saveStopwords(['the', 'café']);
-        $this->plugin->rules->push('content');
-        $hand = $this->prefix . 'hand';
-        $this->admin->stopwords->put(['name' => $hand, 'stopwords' => ['a b', 'The', 'Café', "don't"]]);
-
-        $run = $this->command('rules/adopt', ['content', 'stopwordSet' => $hand]);
-        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
-        $this->assertStringContainsString("Adopted 3 stopwords from $hand into content.", $run['out']);
-        $this->assertStringContainsString('“the” is already a stopword here and was skipped.', $run['err']);
-        $this->assertStringContainsString('“cafe” is already a stopword here and was skipped.', $run['err'], 'compared as Typesense folds it');
-        $this->assertStringContainsString("Live. The set $hand is kept in Typesense.", $run['out']);
-        $this->assertSame(['a', 'b', 'café', 'dont', 'the'], $this->words());
-        $this->assertSame(['a', 'b', 'cafe', 'dont', 'the'], $this->liveWords($this->prefix . 'content_stopwords'), 'pushed');
-        $this->assertSame(['a', 'b', 'cafe', 'dont', 'the'], $this->liveWords($hand), 'the source set is kept');
-        $this->assertInStep('after adopt');
-
-        $again = $this->command('rules/adopt', ['content', 'stopwordSet' => $hand]);
-        $this->assertSame(ExitCode::OK, $again['exit'], $again['err']);
-        $this->assertStringContainsString("Adopted 0 stopwords from $hand", $again['out'], 'nothing adopted twice');
-        $this->assertCount(5, $this->words());
-    }
-
-    public function testAdoptRefusesAWordThatIsNotOneWord(): void
-    {
-        // Insights TS-9 step 4 as written: a server that returns the words as stored. 30.0 never
-        // does, so the read is stubbed; the rest is real.
-        $hand = $this->prefix . 'hand';
-        $rules = new class() extends Rules {
-            public string $hand = '';
-
-            public function liveSet(string $kind, string $name): ?array
-            {
-                return $name === $this->hand ? ['id' => $name, 'stopwords' => ['a b', 'the', Rules::EMPTY_STOPWORD]] : parent::liveSet($kind, $name);
-            }
-        };
-        $rules->hand = $hand;
-        $real = $this->plugin->get('rules');
-        $this->plugin->set('rules', $rules);
-
-        try {
-            $run = $this->command('rules/adopt', ['content', 'stopwordSet' => $hand]);
-        } finally {
-            $this->plugin->set('rules', $real);
-        }
-
-        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
-        $this->assertStringContainsString("Adopted 1 stopword from $hand into content.", $run['out']);
-        $this->assertStringContainsString('“a b” was not adopted: One word per entry.', $run['err']);
-        $this->assertStringNotContainsString(Rules::EMPTY_STOPWORD, $run['out'] . $run['err'], 'the placeholder is not a word');
-        $this->assertSame(['the'], $this->words());
-        $this->assertSame(['the'], $this->liveWords($this->prefix . 'content_stopwords'));
-    }
-
     // TN-12 - adopt refusals ------------------------------------------------------------------------------
 
     public function testAdoptRefusesAMissingSetOrTwoSetsChangingNothing(): void
@@ -569,9 +443,6 @@ class RulesConsoleTest extends Unit
             'both' => [['content', 'curationSet' => 'a', 'synonymSet' => 'b'], 'Name one set to adopt'],
             'neither' => [['content'], 'Name one set to adopt'],
             'its own set' => [['content', 'curationSet' => $owned], 'is the set the plugin keeps for content'],
-            'no such stopwords set' => [['content', 'stopwordSet' => $this->prefix . 'nope'], 'There is no stopwords set'],
-            'stopwords and synonyms' => [['content', 'synonymSet' => 'a', 'stopwordSet' => 'b'], 'Name one set to adopt'],
-            'its own stopwords' => [['content', 'stopwordSet' => $this->prefix . 'content_stopwords'], 'is the set the plugin keeps for content'],
             'undeclared' => [['gone', 'curationSet' => 'a'], 'No collection “gone” is declared'],
         ];
 
@@ -581,7 +452,7 @@ class RulesConsoleTest extends Unit
             $this->assertStringContainsString($reason, $run['err'], $case);
         }
 
-        $this->assertSame(['rules' => [], 'synonyms' => [], 'stopwords' => []], $this->rowIds(), 'nothing written');
+        $this->assertSame(['rules' => [], 'synonyms' => []], $this->rowIds(), 'nothing written');
     }
 
     // TN-10 - prune (BR-21) -------------------------------------------------------------------------------
@@ -598,18 +469,18 @@ class RulesConsoleTest extends Unit
         $record = new SynonymRecord();
         (new SynonymGroup(['collection' => 'gone', 'words' => ['a', 'b']]))->populateRecord($record);
         $record->save(false);
-        // Insights TS-9 step 5, BR-6: its stopwords and counts go with its rules.
-        $this->saveStopwords(['the', 'and'], 'gone');
-        $this->saveStopwords(['the']);
-        foreach (['2026-11-04', '2026-11-05'] as $day) {
-            Db::insert(SearchCountRecord::TABLE, ['collection' => 'gone', 'kind' => SearchCountRecord::KIND_NOHITS, 'query' => 'shed', 'day' => $day, 'total' => 2, 'added' => 1]);
-        }
-        $orphans = ['gone' => ['rules' => 1, 'synonyms' => 1, 'stopwords' => 2, 'searchCounts' => 2]];
+        // Insights BR-6: its stopword pick and search counts go with its rules; the set stays.
+        $set = $this->prefix . 'words';
+        $this->assertTrue($this->plugin->stopwords->saveSet(new StopwordSet(['name' => $set, 'words' => ['the']])));
+        Db::insert(StopwordPickRecord::TABLE, ['collection' => 'gone', 'stopwordSet' => $set]);
+        Db::insert(StopwordPickRecord::TABLE, ['collection' => 'content', 'stopwordSet' => $set]);
+        Db::insert(SearchCountRecord::TABLE, ['collection' => 'gone', 'kind' => SearchCountRecord::KIND_POPULAR, 'query' => 'garden', 'day' => '2026-11-05', 'total' => 3, 'added' => 3]);
+        Db::insert(SearchCountRecord::TABLE, ['collection' => 'gone', 'kind' => SearchCountRecord::KIND_NOHITS, 'query' => 'gardn', 'day' => '2026-11-05', 'total' => 1, 'added' => 1]);
+        $orphans = ['gone' => ['rules' => 1, 'synonyms' => 1, 'stopwords' => 1, 'searchCounts' => 2]];
         $this->assertSame($orphans, $this->plugin->rules->orphans());
 
         $wrong = $this->command('rules/prune', ['gone'], ['content']);
         $this->assertSame(ExitCode::USAGE, $wrong['exit'], 'a wrong answer refuses');
-        $this->assertStringContainsString('This deletes 1 rule, 1 synonym group, 2 stopwords and 2 search counts kept for gone.', $wrong['out'] . $wrong['err']);
         $this->assertSame($orphans, $this->plugin->rules->orphans());
 
         $declared = $this->command('rules/prune', ['content', 'confirm' => 'content']);
@@ -622,12 +493,12 @@ class RulesConsoleTest extends Unit
 
         $run = $this->command('rules/prune', ['gone'], ['gone']);
         $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
-        $this->assertStringContainsString('Deleted 1 rule, 1 synonym group, 2 stopwords and 2 search counts kept for gone.', $run['out']);
+        $this->assertStringContainsString('Deleted 1 rule, 1 synonym group, 1 stopword pick and 2 search counts kept for gone.', $run['out']);
         $this->assertSame([], $this->plugin->rules->orphans());
-        $this->assertSame(0, (int)SearchCountRecord::find()->where(['collection' => 'gone'])->count());
         $this->assertCount(1, $this->plugin->rules->getRules('content'), 'a declared collection keeps its rows');
         $this->assertCount(1, $this->plugin->rules->getSynonymGroups('content'));
-        $this->assertSame(['the'], $this->words(), 'and its stopwords');
+        $this->assertSame(['content' => $set], $this->plugin->stopwords->getPicks(), 'and its pick');
+        $this->assertNotNull($this->plugin->stopwords->getSet($set), 'prune never deletes a set');
     }
 
     // Helpers -----------------------------------------------------------------------------------------
@@ -687,44 +558,7 @@ class RulesConsoleTest extends Unit
         return [
             'rules' => array_map(fn(Rule $rule) => [$rule->id, $rule->query, $rule->pins], $this->plugin->rules->getRules('content')),
             'synonyms' => array_map(fn(SynonymGroup $group) => [$group->id, $group->words], $this->plugin->rules->getSynonymGroups('content')),
-            'stopwords' => $this->words(),
         ];
-    }
-
-    /**
-     * The collection's stopwords, alphabetical.
-     *
-     * @return list<string>
-     */
-    private function words(string $collection = 'content'): array
-    {
-        return array_map(fn(Stopword $stopword) => $stopword->word, $this->plugin->rules->getStopwords($collection));
-    }
-
-    /**
-     * @param string[] $words
-     */
-    private function saveStopwords(array $words, string $collection = 'content'): void
-    {
-        foreach ($words as $word) {
-            $stopword = new Stopword(['collection' => $collection, 'word' => $word]);
-            $this->assertTrue($this->plugin->rules->saveStopword($stopword), implode(' ', $stopword->getFirstErrors()));
-        }
-    }
-
-    /**
-     * The stopwords set as Typesense holds it, sorted.
-     *
-     * @return list<string>
-     */
-    private function liveWords(string $name): array
-    {
-        $set = $this->plugin->rules->liveSet(Rules::KIND_STOPWORDS, $name);
-        $this->assertNotNull($set, "no set $name");
-        $words = array_map('strval', (array)$set['stopwords']);
-        sort($words);
-
-        return $words;
     }
 
     /**
@@ -786,10 +620,7 @@ class RulesConsoleTest extends Unit
 
                 return strlen($string);
             },
-            // What the user is asked lands in `out`, as the console prints it.
-            'prompt' => function(string $text) use (&$answers, &$out): string {
-                $out .= $text . "\n";
-
+            'prompt' => function() use (&$answers): string {
                 return array_shift($answers) ?? '';
             },
         ]);

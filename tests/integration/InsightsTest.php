@@ -25,10 +25,11 @@ use webdna\typesensesync\errors\SyncException;
 use webdna\typesensesync\jobs\UpdateInsights;
 use webdna\typesensesync\migrations\m261105_000000_insights;
 use webdna\typesensesync\migrations\m261105_000001_insights_updates;
+use webdna\typesensesync\migrations\m261106_000000_stopword_picks;
 use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\records\InsightsUpdateRecord;
 use webdna\typesensesync\records\SearchCountRecord;
-use webdna\typesensesync\records\StopwordRecord;
+use webdna\typesensesync\records\StopwordPickRecord;
 use webdna\typesensesync\services\Insights;
 use webdna\typesensesync\tests\fixtures\formatters\DocumentFormatter;
 use webdna\typesensesync\tests\Support\TestCollections;
@@ -352,10 +353,11 @@ class InsightsTest extends Unit
         // a handler on its actions is the only other way in, and there is none.
         $db = Craft::$app->getDb();
         $db->createCommand()->dropTable(SearchCountRecord::TABLE)->execute();
-        $db->createCommand()->dropTable(StopwordRecord::TABLE)->execute();
+        $db->createCommand()->dropTable(StopwordPickRecord::TABLE)->execute();
         $db->createCommand()->dropTable(InsightsUpdateRecord::TABLE)->execute();
         $this->assertTrue((new m261105_000000_insights())->safeUp());
         $this->assertTrue((new m261105_000001_insights_updates())->safeUp());
+        $this->assertTrue((new m261106_000000_stopword_picks())->safeUp());
         Craft::$app->getProjectConfig()->applyExternalChanges();
 
         foreach ([YiiController::EVENT_BEFORE_ACTION, YiiController::EVENT_AFTER_ACTION] as $event) {

@@ -34,6 +34,7 @@ use webdna\typesensesync\services\Presets;
 use webdna\typesensesync\services\Rules;
 use webdna\typesensesync\services\RulesTransfer;
 use webdna\typesensesync\services\Search;
+use webdna\typesensesync\services\Stopwords;
 use webdna\typesensesync\services\Sync;
 use webdna\typesensesync\services\Targets;
 use webdna\typesensesync\utilities\Utility;
@@ -60,6 +61,7 @@ use yii\base\Event;
  * @property-read Insights $insights
  * @property-read Rules $rules
  * @property-read Presets $presets
+ * @property-read Stopwords $stopwords
  * @property-read RulesTransfer $rulesTransfer
  */
 class TypesenseSync extends Plugin
@@ -117,6 +119,7 @@ class TypesenseSync extends Plugin
                 'insights' => Insights::class,
                 'rules' => Rules::class,
                 'presets' => Presets::class,
+                'stopwords' => Stopwords::class,
                 'rulesTransfer' => RulesTransfer::class,
             ],
         ];
@@ -184,8 +187,6 @@ class TypesenseSync extends Plugin
                 $event->rules["$base/$kind/<$id:\d+>"] = "typesense-sync/$kind/edit";
             }
 
-            // One screen: words are added and deleted on the tab itself.
-            $event->rules["$base/stopwords"] = 'typesense-sync/stopwords/index';
             // Read only, for either permission (BR-20); the period is `?days=`.
             $event->rules["$base/insights"] = 'typesense-sync/insights/index';
         });

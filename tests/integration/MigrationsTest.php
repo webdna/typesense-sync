@@ -16,7 +16,6 @@ use webdna\typesensesync\records\InsightsUpdateRecord;
 use webdna\typesensesync\records\RuleRecord;
 use webdna\typesensesync\records\SearchCountRecord;
 use webdna\typesensesync\records\StopwordPickRecord;
-use webdna\typesensesync\records\StopwordRecord;
 use webdna\typesensesync\records\SynonymRecord;
 use yii\db\IntegrityException;
 
@@ -64,13 +63,12 @@ class MigrationsTest extends Unit
         $this->assertTablesExist(true);
     }
 
-    public function testThe12UpgradeMakesTheStopwordsAndCountsTablesAndKeepsRules(): void
+    public function testThe12UpgradeMakesTheCountsTableAndKeepsRules(): void
     {
-        // Regression: a 1.1.0 install, with a rule, gains the two new tables and loses nothing.
+        // Regression: a 1.1.0 install, with a rule, gains the counts table and loses nothing.
         $db = Craft::$app->getDb();
-        $db->createCommand()->dropTable(StopwordRecord::TABLE)->execute();
         $db->createCommand()->dropTable(SearchCountRecord::TABLE)->execute();
-        $this->assertTablesExist(false, StopwordRecord::TABLE, SearchCountRecord::TABLE);
+        $this->assertTablesExist(false, SearchCountRecord::TABLE);
         Db::insert(RuleRecord::TABLE, ['collection' => 'content', 'sortOrder' => 1, 'query' => 'garden', 'matchType' => 'exact', 'pins' => '[1]', 'hides' => '[]', 'enabled' => true]);
 
         try {
@@ -79,7 +77,6 @@ class MigrationsTest extends Unit
 
             $this->assertTablesExist(true);
             $this->assertSame(['garden'], (new Query())->select('query')->from(RuleRecord::TABLE)->column());
-            $this->assertUniqueIndex(StopwordRecord::TABLE, ['collection', 'word']);
             $this->assertUniqueIndex(SearchCountRecord::TABLE, ['collection', 'kind', 'query', 'day']);
 
             ob_start();
@@ -112,8 +109,7 @@ class MigrationsTest extends Unit
 
     public function testTheStopwordPicksUpgradeMakesThePicksTableAndKeepsRules(): void
     {
-        // Regression: a site on 1.1.0, or on the superseded 1.2.0.1 state, gains the picks table
-        // (insights spec 1.1, BR-3) and loses nothing.
+        // Regression: a site on 1.1.0 gains the picks table (insights spec 1.1, BR-3) and loses nothing.
         Craft::$app->getDb()->createCommand()->dropTable(StopwordPickRecord::TABLE)->execute();
         $this->assertTablesExist(false, StopwordPickRecord::TABLE);
         Db::insert(RuleRecord::TABLE, ['collection' => 'content', 'sortOrder' => 1, 'query' => 'garden', 'matchType' => 'exact', 'pins' => '[1]', 'hides' => '[]', 'enabled' => true]);
@@ -123,6 +119,7 @@ class MigrationsTest extends Unit
             $this->assertTrue((new m261106_000000_stopword_picks())->safeUp(), 'a second run finds the table');
 
             $this->assertTablesExist(true);
+            $this->assertTablesExist(false, Install::RETIRED_STOPWORDS_TABLE);
             $this->assertSame(['garden'], (new Query())->select('query')->from(RuleRecord::TABLE)->column());
             $this->assertUniqueIndex(StopwordPickRecord::TABLE, ['collection']);
 
@@ -134,6 +131,29 @@ class MigrationsTest extends Unit
         } finally {
             Db::delete(RuleRecord::TABLE);
         }
+    }
+
+    public function testTheSupersededWordsTableIsDroppedWithItsWords(): void
+    {
+        // Regression row "sites that ran the superseded 1.2 migrations" (craft5): the per-collection
+        // words table, with words in it, is dropped and the picks table is there (insights BR-1).
+        $db = Craft::$app->getDb();
+        $db->createCommand()->dropTable(StopwordPickRecord::TABLE)->execute();
+        $db->createCommand()->createTable(Install::RETIRED_STOPWORDS_TABLE, [
+            'id' => 'pk',
+            'collection' => 'string(64) NOT NULL',
+            'word' => 'string(64) NOT NULL',
+            'dateCreated' => 'datetime NOT NULL',
+            'dateUpdated' => 'datetime NOT NULL',
+            'uid' => 'char(36) NOT NULL',
+        ])->execute();
+        Db::insert(Install::RETIRED_STOPWORDS_TABLE, ['collection' => 'content', 'word' => 'the']);
+        $this->assertTablesExist(true, Install::RETIRED_STOPWORDS_TABLE);
+
+        $this->assertTrue((new m261106_000000_stopword_picks())->safeUp());
+
+        $this->assertTablesExist(false, Install::RETIRED_STOPWORDS_TABLE);
+        $this->assertTablesExist(true);
     }
 
     public function testACollectionPicksOneSet(): void
@@ -178,7 +198,7 @@ class MigrationsTest extends Unit
         $db = Craft::$app->getDb();
         $db->getSchema()->refresh();
 
-        foreach ($tables ?: [RuleRecord::TABLE, SynonymRecord::TABLE, StopwordRecord::TABLE, StopwordPickRecord::TABLE, SearchCountRecord::TABLE, InsightsUpdateRecord::TABLE] as $table) {
+        foreach ($tables ?: [RuleRecord::TABLE, SynonymRecord::TABLE, StopwordPickRecord::TABLE, SearchCountRecord::TABLE, InsightsUpdateRecord::TABLE] as $table) {
             $this->assertSame($exist, $db->tableExists($table), $table);
         }
     }

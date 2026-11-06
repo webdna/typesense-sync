@@ -8,6 +8,7 @@ use Throwable;
 use webdna\typesensesync\services\Client;
 use webdna\typesensesync\services\Presets;
 use webdna\typesensesync\services\Rules;
+use webdna\typesensesync\services\Stopwords;
 use webdna\typesensesync\TypesenseSync;
 
 /**
@@ -55,10 +56,13 @@ class Utility extends BaseUtility
      * `state` is one of `unconfigured` (no host or admin key), `unreachable` (the server did not
      * answer, or is older than 30.0), `empty` (connected, nothing declared) or `ready`. Once
      * `ready`, `analytics` holds each declared rule's state, or null while analytics is off, and
-     * each collection its rule, synonym and stopwords sets' states (`sets`, BR-14) and the sets linked to it
-     * that the plugin does not own (`alsoLinked`, BR-3), its declared presets' states (`presets`) and
-     * the presets under its name it does not declare (`unmanagedPresets`, BR-8). `orphans` counts the rows kept for
-     * collections no longer declared (BR-21), in every state.
+     * each collection its rule and synonym sets' states (`sets`, BR-14) and the sets linked to it
+     * that the plugin does not own (`alsoLinked`, BR-3), its declared presets' states (`presets`),
+     * the presets under its name it does not declare (`unmanagedPresets`, BR-8) and its stopword
+     * pick (`pick`: none, set or missing, insights BR-5; null when it could not be read).
+     * `stopwords` says whether the shipped `common_en` is on the server (`shipped`, insights BR-4)
+     * or why that could not be read (`error`). `orphans` counts the rows kept for collections no
+     * longer declared (BR-21), in every state.
      *
      * @return array<string, mixed>
      */
@@ -76,6 +80,7 @@ class Utility extends BaseUtility
             'warnings' => $settings->getWarnings(),
             'collections' => [],
             'analytics' => null,
+            'stopwords' => null,
             'orphans' => [],
         ];
 
@@ -105,8 +110,19 @@ class Utility extends BaseUtility
         $handles = array_keys($settings->getCollectionConfigs());
         $variables['state'] = $handles === [] ? 'empty' : 'ready';
 
+        // One read of every set for the shipped one and every pick.
+        $picks = [];
+
+        try {
+            $sets = $plugin->stopwords->getSets();
+            $picks = $plugin->stopwords->states($sets);
+            $variables['stopwords'] = ['shipped' => isset($sets[Stopwords::COMMON_EN]), 'error' => null];
+        } catch (Throwable $e) {
+            $variables['stopwords'] = ['shipped' => null, 'error' => $e->getMessage()];
+        }
+
         foreach ($handles as $handle) {
-            $variables['collections'][] = self::describeCollection($handle);
+            $variables['collections'][] = self::describeCollection($handle) + ['pick' => $picks[$handle] ?? null];
         }
 
         $variables['analytics'] = self::describeAnalytics();
@@ -178,7 +194,7 @@ class Utility extends BaseUtility
             $row['sets'] = [];
 
             foreach ($plugin->rules->state($handle) as $kind => $set) {
-                $row['sets'][$kind] = $set + ['description' => Rules::describeState($set, $kind)];
+                $row['sets'][$kind] = $set + ['description' => Rules::describeState($set)];
             }
 
             $row['setsBehind'] = array_filter($row['sets'], fn(array $set) => in_array($set['state'], [Rules::STATE_NOT_LIVE, Rules::STATE_OUT_OF_STEP], true)) !== [];

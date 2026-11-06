@@ -2,7 +2,7 @@
 spec: Stopwords, presets and search insights
 slug: search-insights
 status: approved
-version: 1.1.1
+version: 1.1.2
 date: 2026-11-06
 author: Claude, with Sam Birch
 client: webdna (Plugin Store product); first site St Monica Trust
@@ -13,7 +13,7 @@ related: [2026-09-30-typesense-sync.md, 2026-10-29-typesense-rules.md, _scope/se
 
 # Stopwords, presets and search insights
 
-> **Status:** approved (1.1 revision, Sam, 6 Nov 2026) - **Version:** 1.1.1 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
+> **Status:** approved (1.1 revision, Sam, 6 Nov 2026) - **Version:** 1.1.2 - **Profile:** `_PROFILE.typesense-sync.md` - **Release:** 1.2.0
 > Editors can see what people search for and what finds nothing, fix a failed search in two clicks,
 > and tell search which words to ignore; developers can set how search behaves in one place.
 
@@ -240,7 +240,7 @@ days are deleted by the daily update (BR-17). Uninstall drops all three tables (
 | # | Rule |
 |---|---|
 | BR-1 | **Stopword sets live on the Typesense server and belong to it.** The plugin stores no words. The Stopwords screen lists every set on the server (`GET /stopwords`), made by the plugin or not, and creates, edits and deletes any of them. A save PUTs the whole set at once, and the screen then shows the set as the server reads it back: lower case and folded (`café` reads `cafe`, profile Traps). When Typesense is unreachable or refuses the set, nothing is saved, the page says so ("Typesense could not be reached. Nothing was saved."), and the form keeps what the editor typed. Nothing is queued: with no copy in Craft there is nothing to retry from. The screen says, above the sets, that every site and environment using this server shares them. |
-| BR-2 | **A set** has a name of 1 to 64 characters from `A-Z a-z 0-9 _ -`, an optional locale (as Typesense takes it, e.g. `en`, up to 16 characters), and **1 to 1,000 words**: Typesense refuses an empty set, so "A set needs at least one word." **A word** is 1 to 64 characters after trimming, letters, marks and digits only (`Stopword::WORD_PATTERN`); anything else is refused with "One word per entry". Words compare folded (`Stopword::fold()`), so *café* and *cafe* are one word, and repeats collapse. Creating a set under a name the server already holds is refused ("A set named x already exists."). A set's name cannot be changed: a new name is a new set. A refusal saves nothing and lists every reason. |
+| BR-2 | **A set** has a name of 1 to 64 characters from `A-Z a-z 0-9 _ -`, an optional locale (as Typesense takes it, e.g. `en`, up to 16 characters), and **1 to 1,000 words**: Typesense refuses an empty set, so "A set needs at least one word." **A word** is 1 to 64 characters after trimming, letters, marks and digits only (`Stopword::WORD_PATTERN`); anything else is refused with "One word per entry". Words compare as the server will keep them: with no locale or `en` it folds them to ASCII (`Stopword::fold()`), so *café* and *cafe* are one word; in any other locale it keeps the accents and they are two (probed 6 Nov 2026). Repeats collapse. Creating a set under a name the server already holds is refused ("A set named x already exists."). A set's name cannot be changed: a new name is a new set. A refusal saves nothing and lists every reason. |
 | BR-3 | **Each collection uses one set or none, and none until an editor picks one** (Sam, 6 Nov 2026). The pick is a row in `typesensesync_stopwordpicks`, made on the Stopwords screen, and may name any set on the server. **A scoped key for a collection with a pick embeds `stopwords`** = the set's name, so stopwords apply with no front-end change and the browser cannot switch the set off or swap it. **A key for a collection with no pick embeds no `stopwords` at all**: 30.0 reads an embedded `''` as a set named `` and fails every search ("Could not find the stopword set named ``", probed in task 1.6), so *none* cannot be locked in. Such a request may name a set for its own search alone, which changes only what that visitor sees and what the editor has already made public. `stopwords` stays a reserved parameter a caller or a `DefineScopedKeyEvent` handler cannot set. Stopwords are not a collection link: Typesense 30.0 has none, and refuses a PATCH naming one. A pick takes effect on the next key signed; no push is needed. |
 | BR-4 | **The plugin ships `common_en`**: locale `en`, the 54 words in Appendix A #4. `collections/apply` and `setup` create it when the server has no set of that name, and never change it when one exists, whatever its words, so an editor's edits stand. It is otherwise an ordinary set: listed, edited, picked and deleted like any other. Deleted, it comes back with the shipped words at the next apply. Nothing picks it by default (BR-3). |
 | BR-5 | **A picked set missing from the server fails every search on that collection** (30.0: "Could not find the stopword set named x", profile Traps). So: deleting a set that a collection on this site picks is refused, naming the collections; the delete confirmation for any set says other sites using this server may pick it; and `collections/status`, `collections/apply`, `setup`, the utility and the collection's section banner report a missing pick as "missing: every search on <collection> fails until it is recreated or another set is picked". `collections/apply` and `setup` exit 1 for a missing pick, after creating `common_en`, so a missing `common_en` pick heals itself and a deploy fails loudly on any other. |
@@ -1042,7 +1042,7 @@ removed by 1.6-1.10. Build 1R in order: 1.6 storage, 1.7 the service, 1.8 the ke
       new only, every reason at once, both server shapes, the PUT body), `MigrationsTest` +2
       (m261106 makes the picks table and keeps rules, unique key on collection; a pick row and its
       duplicate refused). B5 #1 green on 8.2 + 8.4: 328 unit + 215 integration; #2 no output; #3 valid.
-- [ ] **1.7 The stopwords service** - new `src/services/Stopwords.php` (component `stopwords`: the
+- [x] **1.7 The stopwords service** - new `src/services/Stopwords.php` (component `stopwords`: the
       server's sets, one set, save, delete refusing a picked set, the picks, `ensureShipped()`,
       a collection's state none / set / missing, `COMMON_EN` with Appendix A #4's 54 words);
       `src/services/Rules.php` loses `KIND_STOPWORDS` from `KINDS`, `EMPTY_STOPWORD` and every
@@ -1057,6 +1057,57 @@ removed by 1.6-1.10. Build 1R in order: 1.6 storage, 1.7 the service, 1.8 the ke
       Rules: BR-1, BR-4, BR-5, BR-6 (prune), BR-26 · Verify: B5 #1, TS-11 steps 1, 2 (through the
       service), 4, 5, TN-3, TN-23, regression row 2. Mutation-check BR-4: an apply that rewrites an
       existing `common_en` must fail TS-11 step 2
+      *As built (6 Nov 2026):* **`src/services/Stopwords.php`** (component `stopwords`):
+      `getSets()` (one `GET /stopwords`, by name, alphabetical), `getSet()` (null on 404),
+      `saveSet()` (BR-2 validation, the taken-name check asks the server unless injected, PUT whole,
+      then loads what the server read back into the model; throws `SyncException` when unreachable or
+      refused, nothing queued), `deleteSet()` (refused with `InvalidArgumentException` naming each
+      **declared** collection that picks it; a pick kept for an undeclared one does not hold it; gone
+      is fine), `ensureShipped(dryRun)`, static `shippedSet()`, `COMMON_EN` / `COMMON_EN_LOCALE` /
+      `COMMON_EN_WORDS` (54), `getPicks()`, `getPick()` (Craft only, never the server: what 1.8
+      reads), `savePicks(array)` (declared collections and sets on the server only, all or nothing,
+      `''`/null = none = no row), `pickedBy()`, `states(?sets)` / `state(c, ?sets)` (none / set /
+      missing), static `missingMessage()` and `describeState()`. **Console:** `console\Controller::applyStopwords(dryRun, ?handles, ?heading)`
+      is the one BR-4/BR-5 step, run FIRST by `collections/apply` and `setup` (creates `common_en`,
+      then each missing pick to stderr and exit 1; a dry run counts a `common_en` it would create as
+      there, so a missing `common_en` pick heals). `collections/status` prints `stopwords: <pick>`
+      per collection and exits 1 on a missing one. **Utility:** `stopwords.shipped` (common_en
+      present / missing / unknown, `data-ts-shipped-stopwords`) and each collection's `pick` row
+      (`data-ts-pick-state`). **Banner:** `SectionController::banner($state, $pick)` adds a
+      `stopwords` / `missing` line, never offering Push now; `tabVariables()` returns `pick`, which
+      the collections page's Stopwords column now shows (name, None, missing: §6's column, done
+      here, not in 1.9). **BR-26:** `Settings::RESERVED_HANDLES = ['stopwords']` in `getProblems()`.
+      **Removed (everything that read the dropped table):** `KIND_STOPWORDS`, `EMPTY_STOPWORD`, every
+      stopwords branch and row method in `Rules` (back to 1.1's two kinds; `orphans()`/`prune()`
+      count the pick under `stopwords`, set never touched), `StopwordRecord`, the words table
+      (`Install::RETIRED_STOPWORDS_TABLE`, dropped by m261106 and by uninstall), `Stopword`'s model
+      half (now a final class: `WORD_PATTERN`, `MAX_LENGTH`, `normalise()`, `fold()`). **Departure,
+      pulled forward from 1.8-1.10 because each read the dropped table or the removed kind:** the old
+      per-collection `StopwordsController`, `stopwords/_index.twig`, its URL rule and tab (1.9
+      writes the new screen); `RulesTransfer.php` and the console `RulesController.php` restored to
+      1.1.0 (no stopwords export/import/adopt, `--stopword-set` gone; prune keeps the pick and
+      search-count counts; 1.10 adds BR-6's transfer); **`Search::scopedKeyParams()` embeds no
+      `stopwords` at all until 1.8** (keys are 1.1's plus `preset`), and 1.3's integration TS-1 test
+      went with it; 1.8 rebuilds TS-1 on picks (the old test's fixture: two docs sharing "the" plus a
+      "garden shed" doc without it, `drop_tokens_threshold: 0`, so step 2 cannot pass without the
+      stopword dropped). 41 superseded strings dropped from the translations file, 23 added.
+      **Probed 30.0 (profile Traps):** the ASCII fold happens only with no locale or `en`; `fr`/`de`
+      keep accents (`ß` still reads `ss`), so `StopwordSet::normaliseWords($words, $locale)` collapses
+      on the fold only then (BR-2 reworded, spec 1.1.2). **Found (profile Traps): a textarea string
+      assigned to `StopwordSet::$words` is typecast by Craft to a list of one** - 1.9's save action
+      must pass `StopwordSet::normaliseWords($text, $locale)`. **Tests:** new integration
+      `StopwordsTest` (11: sets listed whoever made them, read back folded per locale, taken
+      name/phrase refused with nothing sent, `common_en` created/never changed, picks declared+on the
+      server only, delete refused while picked, none/set/missing, TS-11 steps 1-2, 4 (status, apply,
+      setup, utility, banner) and 5); `RulesControllerTest` +1 (the banner line and the collections
+      column rendered); `SettingsTest` +1 (TN-23); `StopwordSetTest` +1 (locale collapse);
+      `MigrationsTest` superseded-state upgrade (words table with a word → dropped, picks there);
+      `RulesTest`/`RulesConsoleTest`/`UtilityTest` prune and orphan counts on picks; unit `RulesTest`,
+      `RulesTransferTest`, `CollectionsTest` and integration `RulesConsoleTest` restored to 1.1.0 (their
+      1.2 changes were all stopwords; regression row 2); `TestCollections::deleteAll()` puts
+      `common_en` back as shipped. Mutation-checked: an `ensureShipped()` that rewrites an existing
+      `common_en` fails TS-11 step 2 (2 tests); an apply that does not fail on a missing pick fails
+      TS-11 step 4. B5 #1 green on 8.2 + 8.4: 317 unit + 212 integration; #2 no output; #3 valid.
 - [ ] **1.8 The pick in every key** - `src/services/Search.php` (`scopedKeyParams()` embeds the pick's
       name only when one is picked, nothing for none (1.6's probe), read from Craft only; `stopwords` stays in `RESERVED_PARAMS`). Decide on its own
       merits whether 1.3's "a collection whose name resolves to nothing gets no key" still holds,
@@ -1244,6 +1295,7 @@ docker compose run --rm php composer validate --strict --no-plugins
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-11-06 | 1.1.2 | Task 1.7 probe: 30.0 folds a set's words to ASCII only with no locale or `en`; `fr` and `de` keep the accents (`café`, `école`). BR-2 reworded: words collapse as the set's own locale keeps them | Claude |
 | 2026-11-06 | 1.1.1 | Task 1.6 probe: 30.0 reads a key's embedded `stopwords: ''` as a set named `` and fails every search, so a collection with no pick embeds nothing (the task's planned fallback). BR-3, TS-1 steps 1-2 and its criterion, the upgrade regression row, §6's Twig row, 1.8's mutation check and 5.2's deploy note reworded. A request may name a set for its own search when nothing is picked | Claude |
 | 2026-11-06 | 1.1 | Appendix A #4 revised in: stopword sets are the Typesense server's, global and shared; one Stopwords screen lists, creates, edits and deletes every set, including ones made outside the plugin (Sam: editable, not read-only); each collection picks one set **or none, none by default** (Sam: not `common_en`); the plugin ships `common_en` and creates it when missing. Craft keeps only the pick (§4 picks table replaces the words table). §1-§3, BR-1 to BR-7, BR-20, BR-26 new, §6, AC-1-3, AC-10-12, TS-1-3, TS-7-9, TS-11 new, TN-3, TN-15, TN-22-24 new, regression rows; phase 1R tasks 1.6-1.10 and 5.2; 1.1-1.5 superseded; B1-B5. Status back to draft for approval | Claude, with Sam Birch |
 | 2026-11-06 | 1.0.4 | Task 4.2: §3 and TS-8 step 3 split "no figures yet" into before any update ("after two daily updates") and after the starting point ("after the next daily update"), since before an update there is no start date to name | Claude |

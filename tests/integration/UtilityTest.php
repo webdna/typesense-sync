@@ -34,7 +34,7 @@ use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\models\SynonymGroup;
 use webdna\typesensesync\records\RuleRecord;
 use webdna\typesensesync\records\SearchCountRecord;
-use webdna\typesensesync\records\StopwordRecord;
+use webdna\typesensesync\records\StopwordPickRecord;
 use webdna\typesensesync\records\SynonymRecord;
 use webdna\typesensesync\services\Presets;
 use webdna\typesensesync\services\Rules;
@@ -88,7 +88,7 @@ class UtilityTest extends Unit
         Craft::$app->getCache()->flush();
         Db::delete(RuleRecord::TABLE);
         Db::delete(SynonymRecord::TABLE);
-        Db::delete(StopwordRecord::TABLE);
+        Db::delete(StopwordPickRecord::TABLE);
         Db::delete(SearchCountRecord::TABLE);
 
         $this->news = $this->createSection('news');
@@ -102,7 +102,7 @@ class UtilityTest extends Unit
     {
         Db::delete(RuleRecord::TABLE);
         Db::delete(SynonymRecord::TABLE);
-        Db::delete(StopwordRecord::TABLE);
+        Db::delete(StopwordPickRecord::TABLE);
         Db::delete(SearchCountRecord::TABLE);
         TestCollections::deleteAll($this->admin, $this->prefix);
         $this->plugin->targets->setSettings(null);
@@ -410,7 +410,8 @@ class UtilityTest extends Unit
         $html = $this->render();
         $this->assertStringContainsString('data-ts-set="rules" data-ts-set-state="in-step"', $html);
         $this->assertStringContainsString('data-ts-set="synonyms" data-ts-set-state="in-step"', $html);
-        $this->assertMatchesRegularExpression('/data-ts-set="stopwords" data-ts-set-state="in-step">\s*<th scope="row">Stopwords<\/th>/', $html, 'the stopwords row is labelled as such');
+        $this->assertStringNotContainsString('data-ts-set="stopwords"', $html, 'stopwords are a pick, not a set the plugin keeps');
+        $this->assertStringContainsString('data-ts-pick-state="none"', $html, 'no set picked');
         $this->assertStringNotContainsString('data-ts-action="apply"', $html);
         $this->assertStringNotContainsString('data-ts-also-linked', $html);
 
@@ -456,8 +457,8 @@ class UtilityTest extends Unit
         $record = new SynonymRecord();
         (new SynonymGroup(['collection' => 'old', 'sortOrder' => 1, 'words' => ['a', 'b']]))->populateRecord($record);
         $record->save(false);
-        // Insights BR-6: stopwords and search counts are orphans too.
-        Db::insert(StopwordRecord::TABLE, ['collection' => 'gone', 'word' => 'the']);
+        // Insights BR-6: a stopword pick and search counts are orphans too.
+        Db::insert(StopwordPickRecord::TABLE, ['collection' => 'gone', 'stopwordSet' => 'common_en']);
         Db::insert(SearchCountRecord::TABLE, ['collection' => 'gone', 'kind' => SearchCountRecord::KIND_POPULAR, 'query' => 'garden', 'day' => '2026-11-05', 'total' => 3, 'added' => 3]);
 
         $expected = ['gone' => ['rules' => 2, 'synonyms' => 0, 'stopwords' => 1, 'searchCounts' => 1], 'old' => ['rules' => 0, 'synonyms' => 1, 'stopwords' => 0, 'searchCounts' => 0]];
@@ -469,8 +470,8 @@ class UtilityTest extends Unit
 
         $html = $this->render();
         $this->assertStringContainsString('data-orphan="gone"', $html);
-        $this->assertStringContainsString('2 rules, 0 synonym groups, 1 stopword, 1 search count', $html);
-        $this->assertStringContainsString('Their rules, synonyms, stopwords and search counts are kept', $html);
+        $this->assertStringContainsString('2 rules, 0 synonym groups, 1 stopword pick, 1 search count', $html);
+        $this->assertStringContainsString('Their rules, synonyms, stopword picks and search counts are kept', $html);
         $this->assertStringContainsString('data-orphan="old"', $html);
         $this->assertStringContainsString('typesense-sync/rules/prune gone --confirm=gone', $html);
         $this->assertStringNotContainsString('data-orphan="content"', $html);

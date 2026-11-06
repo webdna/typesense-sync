@@ -96,24 +96,35 @@ class StopwordSet extends Model
 
     /**
      * Words from the form's textarea (one per line) or a list: trimmed, lower case, blanks dropped,
-     * each kept once as Typesense would fold it, so *café* and *cafe* are one word.
+     * each kept once as Typesense will keep it. With no locale or `en` the server folds to ASCII,
+     * so *café* and *cafe* are one word; in another locale it keeps the accents, so they are two
+     * (probed 6 Nov 2026).
      *
      * @return string[]
      */
-    public static function normaliseWords(mixed $words): array
+    public static function normaliseWords(mixed $words, string $locale = ''): array
     {
         $lines = is_array($words) ? $words : preg_split('/\R/u', (string)$words);
+        $folds = self::foldsToAscii($locale);
         $kept = [];
 
         foreach ($lines ?: [] as $line) {
             $word = Stopword::normalise($line);
 
             if ($word !== '') {
-                $kept[Stopword::fold($word)] ??= $word;
+                $kept[$folds ? Stopword::fold($word) : $word] ??= $word;
             }
         }
 
         return array_values($kept);
+    }
+
+    /**
+     * Whether 30.0 folds a set's words to ASCII: only with no locale or `en` (probed 6 Nov 2026).
+     */
+    public static function foldsToAscii(string $locale): bool
+    {
+        return in_array(strtolower(trim($locale)), ['', 'en'], true);
     }
 
     public function attributeLabels(): array
@@ -132,7 +143,7 @@ class StopwordSet extends Model
     {
         return [
             [['name', 'locale'], 'trim'],
-            [['words'], 'filter', 'filter' => [self::class, 'normaliseWords']],
+            [['words'], 'filter', 'filter' => fn(mixed $words): array => self::normaliseWords($words, $this->locale)],
             [['name'], 'required'],
             [['name'], 'string', 'max' => self::MAX_NAME_LENGTH],
             [['name'], 'match', 'pattern' => self::NAME_PATTERN, 'message' => Craft::t('typesense-sync', 'A set’s name can use only letters, numbers, underscores and hyphens.')],

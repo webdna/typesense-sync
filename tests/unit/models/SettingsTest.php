@@ -237,6 +237,17 @@ class SettingsTest extends Unit
         ]));
     }
 
+    public function testACollectionHandledStopwordsIsAProblem(): void
+    {
+        // Insights BR-26, TN-23: admin/typesense/stopwords is the Stopwords screen.
+        $this->assertProblem('Collection "stopwords" uses a handle the Typesense section keeps for its own screen', $this->settings([], ['stopwords' => []], [
+            ['handle' => 'news', 'collection' => 'stopwords', 'formatter' => NewsFormatter::class],
+        ]));
+        $this->assertSame([], $this->settings([], ['stopwords_en' => []], [
+            ['handle' => 'news', 'collection' => 'stopwords_en', 'formatter' => NewsFormatter::class],
+        ])->getProblems([]), 'only the screen’s own segment');
+    }
+
     public function testADisabledSourceIsNotAProblem(): void
     {
         $this->assertSame([], $this->settings([], null, [

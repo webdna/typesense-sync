@@ -49,7 +49,6 @@ class SearchTest extends Unit
     {
         $this->assertSame([
             'filter_by' => 'postDate:<=' . self::NOW . ' && expiryDate:>' . self::NOW,
-            'stopwords' => 't_content_stopwords',
             'preset' => '',
             'expires_at' => self::NOW + 3600,
         ], $this->search()->scopedKeyParams('content'));
@@ -79,18 +78,15 @@ class SearchTest extends Unit
         $this->assertNull($this->search()->searchConfig('content', ['preset' => 'nowhere']));
     }
 
-    public function testEveryKeyNamesTheCollectionsStopwordsSetAndNeitherCallerNorHandlerCanChangeIt(): void
+    public function testNeitherCallerNorHandlerCanSetStopwords(): void
     {
         // BR-3, TN-2: a handler can only add filters and exclusions; a caller's own value is ignored.
         Event::on(Search::class, Search::EVENT_DEFINE_SCOPED_KEY, function(DefineScopedKeyEvent $event) {
             $event->params['stopwords'] = 'other_stopwords';
         });
 
-        $this->assertSame('t_content_stopwords', $this->search()->scopedKeyParams('content', ['stopwords' => ''])['stopwords'] ?? null);
-        $this->assertSame('t_content_stopwords', $this->search()->scopedKeyParams('content', ['stopwords' => 'other_stopwords'])['stopwords'] ?? null);
-
-        $this->useSettings($this->settings(['name' => 'site_search']));
-        $this->assertSame('site_search_stopwords', $this->search()->scopedKeyParams('content')['stopwords'] ?? null, 'named after the live alias');
+        $this->assertArrayNotHasKey('stopwords', (array)$this->search()->scopedKeyParams('content', ['stopwords' => '']));
+        $this->assertArrayNotHasKey('stopwords', (array)$this->search()->scopedKeyParams('content', ['stopwords' => 'other_stopwords']));
     }
 
     public function testTheCallersFilterIsAndedInParenthesesSoItCannotWidenTheWindow(): void
@@ -247,7 +243,7 @@ class SearchTest extends Unit
         $this->useSettings($this->settings(['name' => '$TYPESENSE_SYNC_UNSET_NAME']));
 
         $this->assertNull($this->search()->collectionName('content'));
-        $this->assertNull($this->search()->scopedKey('content'), 'no stopwords set can be named');
+        $this->assertNull($this->search()->scopedKey('content'), 'no live name to search');
         $this->assertNull($this->search()->searchConfig('content'));
     }
 

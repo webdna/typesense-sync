@@ -8,7 +8,6 @@ use webdna\typesensesync\records\InsightsUpdateRecord;
 use webdna\typesensesync\records\RuleRecord;
 use webdna\typesensesync\records\SearchCountRecord;
 use webdna\typesensesync\records\StopwordPickRecord;
-use webdna\typesensesync\records\StopwordRecord;
 use webdna\typesensesync\records\SynonymRecord;
 
 /**
@@ -17,7 +16,7 @@ use webdna\typesensesync\records\SynonymRecord;
  * behind Insights with the record of each daily update.
  *
  * Uninstalling drops them all and leaves everything in Typesense in place: the sets stay attached
- * and intact (rules BR-20), as do the stopwords sets, presets and insights rules (insights BR-7).
+ * and intact (rules BR-20), as do every stopword set, presets and insights rules (insights BR-7).
  * Deleting a set a collection still links breaks every search on it, and unlinking would change
  * live search.
  *
@@ -25,6 +24,15 @@ use webdna\typesensesync\records\SynonymRecord;
  */
 class Install extends Migration
 {
+    /**
+     * One stopword per row, made by a 1.2.0 development build that was never released (insights
+     * spec 1.0). The words now live only on the Typesense server, so {@see m261106_000000_stopword_picks}
+     * drops it, and so does uninstalling a site that still has it.
+     *
+     * @since 1.2.0
+     */
+    public const RETIRED_STOPWORDS_TABLE = '{{%typesensesync_stopwords}}';
+
     public function safeUp(): bool
     {
         $this->createTables();
@@ -36,7 +44,7 @@ class Install extends Migration
     {
         $this->dropTableIfExists(RuleRecord::TABLE);
         $this->dropTableIfExists(SynonymRecord::TABLE);
-        $this->dropTableIfExists(StopwordRecord::TABLE);
+        $this->dropTableIfExists(self::RETIRED_STOPWORDS_TABLE);
         $this->dropTableIfExists(StopwordPickRecord::TABLE);
         $this->dropTableIfExists(SearchCountRecord::TABLE);
         $this->dropTableIfExists(InsightsUpdateRecord::TABLE);
@@ -83,18 +91,6 @@ class Install extends Migration
                 'uid' => $this->uid(),
             ]);
             $this->createIndex(null, SynonymRecord::TABLE, ['collection', 'sortOrder']);
-        }
-
-        if (!$this->db->tableExists(StopwordRecord::TABLE)) {
-            $this->createTable(StopwordRecord::TABLE, [
-                'id' => $this->primaryKey(),
-                'collection' => $this->string(64)->notNull(),
-                'word' => $this->string(64)->notNull(),
-                'dateCreated' => $this->dateTime()->notNull(),
-                'dateUpdated' => $this->dateTime()->notNull(),
-                'uid' => $this->uid(),
-            ]);
-            $this->createIndex(null, StopwordRecord::TABLE, ['collection', 'word'], true);
         }
 
         if (!$this->db->tableExists(StopwordPickRecord::TABLE)) {

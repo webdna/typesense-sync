@@ -3,6 +3,7 @@
 namespace webdna\typesensesync\tests\Support;
 
 use Typesense\Client as TypesenseClient;
+use webdna\typesensesync\services\Stopwords;
 
 /**
  * Clean-up shared by the integration tests: each writes under its own collection prefix.
@@ -10,9 +11,11 @@ use Typesense\Client as TypesenseClient;
 final class TestCollections
 {
     /**
-     * Delete every alias, collection, curation set, synonym set, stopwords set and preset whose name starts with the
-     * prefix. A set is never deleted while linked (BR-12): the prefix's collections go first, and
-     * any other collection still linking one of its sets is unlinked before the set is deleted.
+     * Delete every alias, collection, curation set, synonym set, stopword set and preset whose name
+     * starts with the prefix. A set is never deleted while linked (BR-12): the prefix's collections
+     * go first, and any other collection still linking one of its sets is unlinked before the set
+     * is deleted. The shipped `common_en` is put back as shipped, so a test that deleted or edited
+     * it leaves the suite's server as it found it (insights §7).
      */
     public static function deleteAll(TypesenseClient $admin, string $prefix): void
     {
@@ -62,6 +65,8 @@ final class TestCollections
                 $admin->stopwords->delete((string)$set['id']);
             }
         }
+
+        $admin->stopwords->put(['name' => Stopwords::COMMON_EN] + Stopwords::shippedSet()->toServer());
 
         foreach ((array)($admin->presets->retrieve()['presets'] ?? []) as $preset) {
             if ($ours($preset['name'] ?? '')) {

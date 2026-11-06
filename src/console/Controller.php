@@ -8,6 +8,7 @@ use craft\helpers\Console;
 use webdna\typesensesync\errors\SyncException;
 use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\services\Analytics;
+use webdna\typesensesync\services\Stopwords;
 use webdna\typesensesync\TypesenseSync;
 use yii\console\ExitCode;
 
@@ -201,6 +202,75 @@ abstract class Controller extends CraftController
         }
 
         return $ok;
+    }
+
+    /**
+     * The stopwords step of apply and setup, run first (insights BR-4, BR-5): create the shipped
+     * `common_en` when the server has none, then name each collection whose picked set the server
+     * does not hold, since every search on it fails. A collection picking nothing, or a set that
+     * exists, prints nothing. In a dry run a `common_en` that would be created counts as there.
+     *
+     * @param string[]|null $handles Only these collections' picks; every declared one when null.
+     * @param string|null $heading Printed first, and only when there is a line to print under it.
+     * @return bool False when the shipped set could not be created or any pick is missing: the
+     * run exits 1, so a deploy fails loudly.
+     * @since 1.2.0
+     */
+    protected function applyStopwords(bool $dryRun = false, ?array $handles = null, ?string $heading = null): bool
+    {
+        $stopwords = self::plugin()->stopwords;
+        $lines = [];
+
+        try {
+            $created = $stopwords->ensureShipped($dryRun);
+            $sets = $stopwords->getSets();
+            $states = $stopwords->states($sets + ($created ? [Stopwords::COMMON_EN => Stopwords::shippedSet()] : []));
+        } catch (SyncException $e) {
+            $this->printLines($heading, [[$e->getMessage(), false]]);
+
+            return false;
+        }
+
+        if ($created) {
+            $lines[] = [Craft::t('typesense-sync', $dryRun ? 'Would create {name} with its {count} shipped words.' : 'Created {name} with its {count} shipped words.', [
+                'name' => Stopwords::COMMON_EN,
+                'count' => count(Stopwords::COMMON_EN_WORDS),
+            ]), true];
+        }
+
+        $ok = true;
+
+        foreach ($states as $handle => $row) {
+            if ($row['state'] === Stopwords::STATE_MISSING && ($handles === null || in_array($handle, $handles, true))) {
+                $lines[] = ["$handle: " . Craft::t('typesense-sync', 'stopwords: {pick}', ['pick' => Stopwords::describeState($row)]), false];
+                $ok = false;
+            }
+        }
+
+        $this->printLines($heading, $lines);
+
+        return $ok;
+    }
+
+    /**
+     * Print a heading (when there is a line under it) and each line, indented: a good line to
+     * stdout in green, a failure to stderr in red.
+     *
+     * @param list<array{0: string, 1: bool}> $lines Each line's text and whether it is good news.
+     */
+    private function printLines(?string $heading, array $lines): void
+    {
+        if ($lines === []) {
+            return;
+        }
+
+        if ($heading !== null) {
+            $this->stdout($heading . "\n", Console::BOLD);
+        }
+
+        foreach ($lines as [$text, $good]) {
+            $good ? $this->stdout("  $text\n", Console::FG_GREEN) : $this->stderr("  $text\n", Console::FG_RED);
+        }
     }
 
     /**

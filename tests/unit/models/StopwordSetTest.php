@@ -29,6 +29,17 @@ class StopwordSetTest extends Unit
     {
         // 30.0 reads café back as cafe (profile Traps), so the two are one word; the first typed is kept.
         $this->assertSame(['café', 'straße'], StopwordSet::normaliseWords(['café', 'Cafe', 'straße', 'strasse']));
+        $this->assertSame(['café', 'straße'], StopwordSet::normaliseWords(['café', 'Cafe', 'straße', 'strasse'], 'EN'));
+    }
+
+    public function testInAnotherLocaleAccentedWordsStayApart(): void
+    {
+        // Probed 6 Nov 2026: with `fr` or `de`, 30.0 keeps café and cafe as two words.
+        $this->assertSame(['café', 'cafe'], StopwordSet::normaliseWords(['café', 'Cafe', 'CAFÉ'], 'fr'));
+
+        $set = new StopwordSet(['name' => 'mots', 'locale' => 'fr', 'words' => ['Café', 'cafe']]);
+        $this->assertTrue($set->validate());
+        $this->assertSame(['café', 'cafe'], $set->words, 'the model collapses as the set’s own locale does');
     }
 
     public function testAPhraseIsRefusedAndEveryRefusedWordIsNamed(): void

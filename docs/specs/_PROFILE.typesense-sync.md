@@ -172,9 +172,15 @@ docker compose run --rm php composer validate --strict --no-plugins
   Latin letters made ASCII (`café` → `cafe`, `straße` → `strasse`, `æble` → `aeble`, `ø` → `o`,
   `²` → `2`, `ﬁ` → `fi`), other scripts kept (`٣`). `Stopword::fold()` (NFKC + ICU `Latin-ASCII`)
   reproduces every probed pair; it is for comparing only, never storing. So nothing read from a
-  30.0 set can fail BR-2, and adopt's refusal is only reachable with a stubbed read. Compare only
-  through `Rules::countDifferingWords()`. A scoped
-  key's embedded `stopwords` beats the request's, empty or naming another set.
+  30.0 set can fail BR-2. A scoped key's embedded `stopwords` beats the request's, empty or
+  naming another set. **The ASCII fold depends on the set's locale** (probed 6 Nov 2026): with no
+  locale or `en` it folds as above; with `fr` or `de` it keeps the accents (`café`, `école`) and
+  only lower-cases (`ß` still reads `ss`). So `Stopword::fold()` is right only for an unlocalised
+  or English set; compare a set in another locale on lower case alone, and show what the server
+  read back rather than predicting it.
+- **`StopwordSet::$words` must be given a list** (Craft model typecasting, found 6 Nov 2026): a
+  textarea string assigned to it becomes a list of ONE word, newlines and all, which validation
+  then refuses as "One word per entry". Split it first with `StopwordSet::normaliseWords($text)`.
 - **An embedded `stopwords: ''` is not "none"** (30.0, probed 6 Nov 2026): a scoped key embedding
   it, or a request sending `stopwords=`, fails every search with "Could not find the stopword set
   named ``." — unlike `preset`, where `''` means none and shuts the request out. So a key for a

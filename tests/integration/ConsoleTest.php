@@ -161,8 +161,8 @@ class ConsoleTest extends Unit
 
         $run = $this->command('setup', ['skipSync' => true]);
         $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
-        $this->assertStringContainsString('Rules, synonyms and stopwords', $run['out']);
-        $this->assertStringContainsString('content: Rules, synonyms and stopwords in step.', $run['out']);
+        $this->assertStringContainsString('Rules and synonyms', $run['out']);
+        $this->assertStringContainsString('content: Rules and synonyms in step.', $run['out']);
 
         $schema = $this->admin->collections[$this->prefix . 'content_1']->retrieve();
         $this->assertSame([$this->prefix . 'content_rules'], $schema['curation_sets']);
@@ -443,7 +443,7 @@ class ConsoleTest extends Unit
         $this->assertSame([$rules, $extra], $this->admin->collections[$this->prefix . 'content_1']->retrieve()['curation_sets'], 'apply never drops a foreign link');
 
         $run = $this->command('collections/apply');
-        $this->assertStringContainsString('Rules, synonyms and stopwords in step.', $run['out']);
+        $this->assertStringContainsString('Rules and synonyms in step.', $run['out']);
     }
 
     public function testStatusApplyAndSetupReportAndPushPresetsAndNeverDeleteAnUnmanagedOne(): void
