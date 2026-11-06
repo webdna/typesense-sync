@@ -101,8 +101,9 @@ Requires Typesense 30.0 or later, self-hosted or Typesense Cloud.
 5. A search page built from `examples/alpine/search.twig`.
 6. The Typesense section's Rules tab: several rules, one Scheduled, drag handles showing.
 7. A rule's edit screen with two pinned entries and one hidden.
-8. The Insights tab over 30 days: popular searches with their change, and no-result searches with
-   *Has a synonym* on one and the Add buttons on the rest.
+8. The Insights tab over 7 days: popular searches with their change, and no-result searches with
+   *Has a synonym* on one, *Has a rule* on another and one still to fix. (Over 30 days the demo's
+   searches all read *New*.)
 9. The Stopwords screen: the shared-server notice, `common_en` and one site set in the table, and
    the Collections picks below with one collection on `common_en`.
 
@@ -117,5 +118,6 @@ Requires Typesense 30.0 or later, self-hosted or Typesense Cloud.
 - [ ] 1.1.0: the rules paragraph, keywords and screenshots 6–7 reviewed (rules spec Appendix A #2)
 - [ ] `1.1.0` tagged with a matching `CHANGELOG.md` heading
 - [x] 1.2.0: the insights paragraph, stopwords and presets lines and keywords reviewed (Sam, 6 Nov)
-- [ ] 1.2.0: screenshots 8–9 taken
+- [x] 1.2.0: screenshots 8–9 taken (6 Nov, `_store-screenshots/shots/out/typesense-sync/08-insights.png`,
+  `09-stopwords.png`; `node shots/shoot.mjs typesense-sync:08-insights` retakes one)
 - [ ] `1.2.0` tagged with a matching `CHANGELOG.md` heading
