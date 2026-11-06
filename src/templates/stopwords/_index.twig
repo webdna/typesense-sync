@@ -41,7 +41,9 @@
         <p><a href="{{ newUrl }}" class="btn add icon">{{ 'New set'|t('typesense-sync') }}</a></p>
       </div>
     {% else %}
-      <div id="ts-stopword-sets" data-ts-stopword-sets></div>
+      {# The admin table's .tablepane pulls itself up 22px, over the heading above; the wrapper pays it
+         back (Vue replaces the container itself, attributes and all). #}
+      <div style="padding-top: 22px"><div id="ts-stopword-sets" data-ts-stopword-sets></div></div>
 
       {% do view.registerAssetBundle('craft\\web\\assets\\admintable\\AdminTableAsset') %}
       {% js %}
@@ -58,6 +60,8 @@
           deleteAction: 'typesense-sync/stopwords/delete',
           deleteConfirmationMessage: {{ 'Delete the stopword set {name}? It is deleted from the Typesense server, for every site and environment using it, and any that picks it will find nothing until it picks another.'|t('typesense-sync')|json_encode|raw }},
           deleteSuccessMessage: {{ 'Stopword set {name} deleted.'|t('typesense-sync')|json_encode|raw }},
+          // The table shows this, never the server's reason, so it names both reasons a delete fails.
+          deleteFailMessage: {{ 'Couldn’t delete {name}. A set a collection here uses cannot be deleted: pick another set for it below first. Otherwise Typesense could not be reached.'|t('typesense-sync')|json_encode|raw }},
         });
       {% endjs %}
     {% endif %}

@@ -1230,13 +1230,51 @@ removed by 1.6-1.10. Build 1R in order: 1.6 storage, 1.7 the service, 1.8 the ke
       overwriting an existing set and reading a missing key as none each fail the steps 1-4 test;
       writing the set before the rows fails the step 5 test. B5 #1 green on 8.2 + 8.4: 324 unit + 230
       integration; #2 no output; #3 valid.
-- [ ] **5.2 Release, stopwords redone** - README *Stopwords* rewritten (sets are the server's and
+- [x] **5.2 Release, stopwords redone** - README *Stopwords* rewritten (sets are the server's and
       shared, `common_en`, the pick and its *none* default, the missing-pick failure and apply's exit
       1, the screen's address); *On every deploy* loses the 1.1 → 1.2 upgrade trap (with no pick no key names a set); *Uninstalling* says the sets, `common_en` included, stay and how to delete one; the
       console table loses `--stopword-set`. CHANGELOG `1.2.0` loses its IMPORTANT trap note and
       describes the global sets. Store listing's stopwords text and screenshot. craft5 browser pass,
       the B5 #4 stopwords items, recorded per item here
       Rules: BR-7, BR-22 · Verify: B5 #1-#4
+      *As built (6 Nov 2026):* **README:** *On every deploy* loses the upgrade trap and says apply
+      creates `common_en` first and exits 1 for a missing pick; *Stopwords* rewritten (sets are the
+      server's and shared, the screen's address and permission, a set's rules and the locale fold,
+      `common_en`, the pick and its *none* default, a request with no pick, the missing-pick failure
+      and apply's exit 1, export/import/prune of the pick); the key paragraph embeds `stopwords` only
+      with a pick; the section has three tabs plus the Stopwords screen; console table loses
+      `--stopword-set` and names the pick; *Several environments* gains a shared-sets line (try a
+      change on a new set); *Uninstalling* names the picks table, says every set stays, `common_en`
+      included, and its curl deletes `common_en` only when nothing else on the server picks it.
+      **CHANGELOG `1.2.0`** loses the IMPORTANT note; the two Stopwords lines become five (screen,
+      pick with *none* default so upgrading changes no search, `common_en`, missing pick, transfer),
+      and the Changed line about unresolvable names went (1.8 found that rule was 1.1.0's own).
+      **Store listing:** stopwords sentence and screenshot 9 rewritten (still unreviewed, Sam's to
+      shoot). **Browser pass found two things, both fixed:** (1) the *Sets* h2 was half covered by
+      the admin table (`.tablepane` margin-top -22px, 5.1's trap again); a wrapper div pays it back,
+      since Vue replaces the container element, attributes and all; (2) a refused table delete said
+      only Craft's "Couldn’t delete “x”." because the admin table never shows the server's message, so
+      the table now passes `deleteFailMessage` naming both causes (+1 string). **craft5, B5 #4
+      stopwords items:** screen with the shared-server notice, `common_en` (en, 54) listed, three
+      collections on None - PASS · new set refused ("care home" and `</textarea><b>x</b>` each "One
+      word per entry.", nothing saved, words kept, markup as text) - PASS · new set `harbour_words`
+      (the / Café / near / cafe / THE → 3 words, "…saved. It is live wherever it is picked.") - PASS ·
+      edit (no name field, words alphabetical as the server keeps them; near dropped → 2) - PASS ·
+      picks saved (content → harbour_words, "Used by: content") - PASS · front end through `/search`'s
+      key: embeds `harbour_words`, *the* and *cafe* 0, `stopwords=` / `stopwords=common_en` from the
+      browser still 0; with None the key embeds nothing and *the* finds 12 - PASS (*the harbour* 3 vs
+      *harbour* 4: the fourth is a loose match with no highlight that Typesense drops for a two-token
+      query, not a stopword fault) · delete refused for a picked set, from the table (new message)
+      and from the edit form ("harbour_words is used by content. Pick another set for them first.")
+      - PASS · missing pick (set deleted by curl): status line, apply exit 1, the select's "(missing)"
+      option with BR-5's line, the section banner once; picking `common_en` heals it (key embeds it,
+      *the*/*with* 0, *harbour* 4) - PASS · delete (content back to None; `common_en` deleted, "Stopword
+      set common_en deleted.") and the empty state with its `common_en` line - PASS · apply recreates
+      `common_en` ("Created common_en with its 54 shipped words.", exit 0, nothing on a second run) -
+      PASS · `insights-viewer`: nav Dashboard + Typesense with no subnav; stopwords index, edit and new
+      403 - PASS. craft5 left as found (every pick None, `common_en` present). **Copy note for Sam:**
+      the refusal says "Pick another set for them first" for one collection. B5 #1 green on 8.2 +
+      8.4: 324 unit + 230 integration; #2 no output; #3 valid.
 
 ---
 

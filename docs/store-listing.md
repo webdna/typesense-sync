@@ -4,7 +4,7 @@
 19 Oct 2026 (spec Appendix A, #1, #3 and #4); the screenshots are still Sam's. Nothing here is
 published until Sam submits it. **1.1.0 (30 Oct 2026):** the *Rules and synonyms* paragraph, the
 keywords and screenshots 6–7 are new, drafted by Claude and not yet reviewed (rules spec Appendix A
-#2). **1.2.0 (6 Nov 2026):** the *Search insights* paragraph, the stopwords and presets lines, the
+#2). **1.2.0 (6 Nov 2026):** the *Search insights* paragraph, the stopwords (rewritten for server-owned sets, 5.2) and presets lines, the
 keywords and screenshots 8–9 are new, drafted by Claude and not yet reviewed.
 
 ## Fields
@@ -69,8 +69,8 @@ search filled in, so a failed search is fixed in two clicks, and the list says o
 separate permission lets someone see insights without changing anything. Only totals per search
 term are kept, never who searched, for 400 days.
 
-Editors can also list **stopwords**, the words search ignores, live on save with no change to the
-site's code. Developers can name a collection's search settings once as **presets** in config,
+Editors can also keep sets of **stopwords**, the words search ignores, and pick one set per
+collection, with no change to the site's code. A common English set ships with the plugin. Developers can name a collection's search settings once as **presets** in config,
 instead of repeating them in the page's JavaScript.
 
 ### Built in, off until you need it
@@ -101,7 +101,8 @@ Requires Typesense 30.0 or later, self-hosted or Typesense Cloud.
 7. A rule's edit screen with two pinned entries and one hidden.
 8. The Insights tab over 30 days: popular searches with their change, and no-result searches with
    *Has a synonym* on one and the Add buttons on the rest.
-9. The Stopwords tab with a handful of words.
+9. The Stopwords screen: the shared-server notice, `common_en` and one site set in the table, and
+   the Collections picks below with one collection on `common_en`.
 
 ## Before submitting
 

@@ -545,6 +545,7 @@ return [
     'Sets' => 'Sets',
     'Stopword set' => 'Stopword set',
     'Stopword set {name} deleted.' => 'Stopword set {name} deleted.',
+    'Couldn’t delete {name}. A set a collection here uses cannot be deleted: pick another set for it below first. Otherwise Typesense could not be reached.' => 'Couldn’t delete {name}. A set a collection here uses cannot be deleted: pick another set for it below first. Otherwise Typesense could not be reached.',
     'Stopword set {name} saved. It is live wherever it is picked.' => 'Stopword set {name} saved. It is live wherever it is picked.',
     'Stopword sets live on the Typesense server, not in this site. Every site and environment using this server shares them, so a change here is live for all of them at once.' => 'Stopword sets live on the Typesense server, not in this site. Every site and environment using this server shares them, so a change here is live for all of them at once.',
     'The language the words are in, as Typesense takes it, such as en. With no locale or en, Typesense keeps words as plain letters, so café is kept as cafe.' => 'The language the words are in, as Typesense takes it, such as en. With no locale or en, Typesense keeps words as plain letters, so café is kept as cafe.',

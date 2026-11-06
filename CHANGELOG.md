@@ -2,24 +2,23 @@
 
 ## 1.2.0 - 2026-11-06
 
-> [!IMPORTANT]
-> Every search key now names its collection's stopwords set, and the set is made by `collections/apply`. Run `php craft typesense-sync/collections/apply` straight after deploying this release (after `craft up`): until then, searches through the plugin's keys fail. The README's *On every deploy* shows the line to add to your deploy script.
-
 ### Added
 - An **Insights** tab on each collection, switched on with `insights => true`: the popular searches and the searches that found nothing over the last 7, 30 or 90 days, with how each popular search moved against the period before. *Add synonym* and *Add rule* open the usual forms with the search filled in, and the list says once a search has an enabled synonym or rule. Every empty state says why it is empty, including when the server may not be recording searches.
 - `insights => true` declares two analytics rules per collection, `insights_popular` and `insights_nohits`, each with its own destination keeping up to `analytics.insightsLimit` searches (default 1000). They are applied, reported and removed like declared rules; switched back off, apply deletes them and keeps their destinations. A declared rule may not use either handle.
 - `typesense-sync/insights/update [<collection>]`, the daily update: it copies each insights list into Craft and keeps what each search gained since the update before. The first update is a starting point; running it twice in a day changes nothing; it creates a missing insights rule or destination before reading, and never changes one that exists. Opening Insights when the last update is over a day old queues one update. Counts older than 400 days are deleted.
 - A **View search insights** permission (`typesense-sync:viewInsights`), which gives the Insights tab and nothing else. *Manage Typesense rules* includes it.
-- A **Stopwords** tab on each collection: single words search ignores, live on save. Every key the plugin signs names the collection's stopwords set, so they apply with no change to the site's code and the browser cannot switch them off. A phrase is refused, not split.
-- Stopwords take part in the collection's state (*not live yet*, *out of step*), in `rules/export` and `rules/import` (a file without a `stopwords` list leaves them unchanged), and in `rules/prune`. `rules/adopt --stopword-set=<name>` copies a hand-made set in and keeps the original.
+- A **Stopwords** screen (**Typesense → Stopwords**) for the Typesense server's stopword sets. Sets belong to the server and are shared by every site and environment using it, so the screen lists every set, whoever made it, and creates, edits and deletes any of them; the plugin keeps no words in Craft. A set holds 1 to 1,000 single words with an optional locale; a phrase is refused, not split.
+- Each collection picks one stopword set or none, on the same screen; none until an editor picks one. Every key the plugin signs for a collection with a pick names that set, so stopwords apply with no change to the site's code and the browser cannot switch them off. A key for a collection with no pick names no set, so upgrading changes no search.
+- The plugin ships `common_en`, 54 common English words: `collections/apply` and setup create it when the server has no set of that name, and never change one that exists.
+- A picked set missing from the server fails every search on that collection, so deleting a set a collection here picks is refused; `collections/status`, the utility and the section report a missing pick; and `collections/apply` and setup exit 1 for one.
+- `rules/export` writes the collection's stopword pick with its set's locale and words, and `rules/import` picks the same set (creating it when the server lacks it, never overwriting one that exists, and saying when the words differ). A file without the key, such as one from 1.1, leaves the pick alone. `rules/prune` deletes the pick, never a set.
 - Presets: `presets` on a collection names its search settings in config, pushed as `<live name>_<handle>` by `collections/apply` and setup and shown in `collections/status` and the utility. `search.preset` is the preset every key names, and `searchConfig(handle, {preset: 'x'})` picks another declared one. A preset may not set what the plugin or the request owns. A preset on the server that config does not declare is listed, never deleted.
 - The `insights` service on the plugin.
 
 ### Changed
 - `collections/apply` also applies the analytics rules, declared and insights, after the collections, so it is the one deploy step. With `--collection` it applies only that collection's rules.
 - `stopwords` and `preset` are reserved key parameters: a caller or a `Search::EVENT_DEFINE_SCOPED_KEY` handler cannot set them.
-- A collection whose name cannot be resolved now gets no key from `scopedKey()`, as `searchConfig()` already returned null.
-- Uninstalling also drops the stopwords, search-count and insights-update tables. The stopwords sets, presets and insights rules stay in Typesense; the README says how to remove them.
+- Uninstalling also drops the stopword-pick, search-count and insights-update tables. Every stopword set (`common_en` included), the presets and the insights rules stay in Typesense; the README says how to remove them.
 
 ### Fixed
 - A synonym word containing markup could break out of the synonym group form, which wrote each word into its text box unescaped. Every word is now escaped.
