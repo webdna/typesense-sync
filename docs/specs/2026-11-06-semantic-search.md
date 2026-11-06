@@ -434,8 +434,19 @@ and 4 are independent and may run in either order.
       change. Checked by curl from the php container (vector for both keys, 401, 404, delay, failAfter,
       down, 20 parallel calls all logged) and end to end on 30.0: create refused with the key echoed,
       create, import, hybrid search, search failing while `down`.
-- [ ] **2.1 The `semantic` key** - `src/models/CollectionConfig.php`, `src/models/Settings.php` (problems, warnings), new `src/models/SemanticConfig.php`
+- [x] **2.1 The `semantic` key** - `src/models/CollectionConfig.php`, `src/models/Settings.php` (problems, warnings), new `src/models/SemanticConfig.php`
       Rules: BR-1, BR-2, BR-3, BR-12 (warning only) - Verify: B5 #1, TN-1 to TN-4
+      *As built (6 Nov):* `SemanticConfig` (`KEYS`, `FIELD = 'embedding'`, `fromConfig()`, static
+      `problems()` for BR-1/BR-3, `getApiKey()` / `getUrl()` resolved, `getDistanceThreshold()`,
+      `lacksThreshold()`) on `CollectionConfig::$semantic`. BR-3 also refuses a `$VAR` that is not
+      set, and a literal key is never quoted back. BR-2 is `Settings::meaningFieldProblems()`, inside
+      `schemaProblems()`: `from` checked against the formatters' fields with the extras replacing
+      theirs, as `getDesiredFields()` builds them, and skipped when nothing routes in or a formatter's
+      schema threw. **`embedding` is reserved only on a collection that declares `semantic`**, so a
+      1.2 site's own vector field stays valid. `Semantic::THRESHOLDS` lives in a new
+      `src/services/Semantic.php`, empty until 6.1 and not registered as a component until 3.1. The
+      README configuration reference has a `semantic` row (`ReadmeTest`); the full section is 6.2's.
+      Tests: `SemanticConfigTest` (11) and eight in `SettingsTest`, with fixture `EmbeddingFormatter`.
 - [ ] **2.2 The generated field and its comparison** - `src/services/Collections.php` (`getDesiredFields`, `normalise`), `Settings::comparableField`
       Rules: BR-2, BR-5, BR-6 (reasons) - Verify: B5 #1, regression row 1
 - [ ] **2.3 The scrubber** - new `src/helpers/Secrets.php`, wired into `Collections::failure()`, `Client::describeFailure()`, the console dry-run printers

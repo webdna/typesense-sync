@@ -315,6 +315,7 @@ class Settings extends Model
                 'presets' => is_array($config['presets'] ?? null) ? $config['presets'] : [],
                 'preset' => is_string($search['preset'] ?? null) && $search['preset'] !== '' ? $search['preset'] : null,
                 'insights' => ($config['insights'] ?? false) === true,
+                'semantic' => SemanticConfig::fromConfig($config['semantic'] ?? null),
             ]);
         }
 
@@ -695,6 +696,13 @@ class Settings extends Model
 
         array_push($errors, ...$this->schemaProblems($collections));
 
+        // Semantic search BR-12: a warning, not a problem; an explicit null silences it.
+        foreach ($collections as $handle => $collection) {
+            if ($collection->semantic?->lacksThreshold()) {
+                $warnings[] = Craft::t('typesense-sync', 'Collection "{collection}": searches will always find something; set semantic.distanceThreshold.', ['collection' => $handle]);
+            }
+        }
+
         return ['errors' => $errors, 'warnings' => $warnings];
     }
 
@@ -747,6 +755,11 @@ class Settings extends Model
             } elseif (is_string($preset) && !array_key_exists($preset, is_array($config['presets'] ?? null) ? $config['presets'] : [])) {
                 // TN-4.
                 $errors[] = Craft::t('typesense-sync', 'Collection "{handle}" uses the preset "{preset}", which it does not declare under "presets".', ['handle' => $handle, 'preset' => $preset]);
+            }
+
+            // Semantic search BR-1, BR-3.
+            if (array_key_exists('semantic', $config)) {
+                array_push($errors, ...SemanticConfig::problems($handle, $config['semantic']));
             }
 
             if (array_key_exists('typeField', $config)) {
@@ -995,6 +1008,7 @@ class Settings extends Model
         foreach ($collections as $handle => $collection) {
             $context = new SchemaContext($handle, $liveNames, $collection->typeField);
             $fields = [];
+            $schemaKnown = true;
 
             foreach ($this->formattersFor($handle) as $class) {
                 try {
@@ -1005,6 +1019,7 @@ class Settings extends Model
                         'class' => $class,
                         'message' => $e->getMessage(),
                     ]);
+                    $schemaKnown = false;
                     continue;
                 }
 
@@ -1029,6 +1044,10 @@ class Settings extends Model
 
                     $fields[$name] ??= ['class' => $class, 'definition' => $definition];
                 }
+            }
+
+            if ($schemaKnown) {
+                array_push($errors, ...$this->meaningFieldProblems($collection, $fields));
             }
 
             foreach (array_merge(array_values(array_map(static fn($f) => $f['definition'], $fields)), $collection->schema) as $field) {
@@ -1057,6 +1076,69 @@ class Settings extends Model
             $errors[] = Craft::t('typesense-sync', 'Collections reference each other in a cycle: {cycle}. A rebuild could never order them.', [
                 'cycle' => implode(' → ', $cycle),
             ]);
+        }
+
+        return $errors;
+    }
+
+    /**
+     * Semantic search BR-2: the meaning field `embedding` is the plugin's, so neither a formatter
+     * nor the collection's `schema` may declare it; and every `semantic.from` field must be a
+     * text field of the collection, as Collections::getDesiredFields() builds it (the formatters'
+     * fields, the extras replacing any of the same name). Checked only while something routes
+     * into the collection: one with no enabled source has no schema to read the meaning from.
+     * A collection without `semantic` may keep a field of that name (a 1.2 site's own vectors).
+     *
+     * @param array<string, array{class: string, definition: array<string, mixed>}> $formatterFields
+     * @return string[]
+     */
+    private function meaningFieldProblems(CollectionConfig $collection, array $formatterFields): array
+    {
+        if ($collection->semantic === null) {
+            return [];
+        }
+
+        $errors = [];
+        $fields = array_map(static fn($f) => $f['definition'], $formatterFields);
+
+        if (isset($fields[SemanticConfig::FIELD])) {
+            $errors[] = Craft::t('typesense-sync', 'Collection "{collection}": formatter {class} declares the field "{field}", which the plugin keeps for searching by meaning; rename it.', [
+                'collection' => $collection->handle,
+                'class' => $formatterFields[SemanticConfig::FIELD]['class'],
+                'field' => SemanticConfig::FIELD,
+            ]);
+        }
+
+        foreach ($collection->schema as $field) {
+            if (($field['name'] ?? null) === SemanticConfig::FIELD) {
+                $errors[] = Craft::t('typesense-sync', 'Collection "{collection}" declares the field "{field}" in its schema, which the plugin keeps for searching by meaning; rename it.', [
+                    'collection' => $collection->handle,
+                    'field' => SemanticConfig::FIELD,
+                ]);
+            } elseif ($fields !== [] && is_string($field['name'] ?? null)) {
+                $fields[$field['name']] = $field;
+            }
+        }
+
+        if ($fields === []) {
+            return $errors;
+        }
+
+        foreach ($collection->semantic->from as $name) {
+            $type = $fields[$name]['type'] ?? null;
+
+            if ($type === null) {
+                $errors[] = Craft::t('typesense-sync', 'Collection "{collection}" reads its meaning from "{field}" in "semantic.from", which is not one of its fields.', [
+                    'collection' => $collection->handle,
+                    'field' => $name,
+                ]);
+            } elseif ($type !== 'string' && $type !== 'string[]') {
+                $errors[] = Craft::t('typesense-sync', 'Collection "{collection}" reads its meaning from "{field}" in "semantic.from", a {type} field; meaning is read from string or string[] fields only.', [
+                    'collection' => $collection->handle,
+                    'field' => $name,
+                    'type' => is_scalar($type) ? (string)$type : gettype($type),
+                ]);
+            }
         }
 
         return $errors;

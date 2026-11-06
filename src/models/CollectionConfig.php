@@ -22,7 +22,7 @@ class CollectionConfig extends Model
     /**
      * Keys a collection may carry in `config/typesense-sync.php`.
      */
-    public const KEYS = ['name', 'typeField', 'schema', 'defaultSortingField', 'enableNestedFields', 'counters', 'presets', 'insights', 'search'];
+    public const KEYS = ['name', 'typeField', 'schema', 'defaultSortingField', 'enableNestedFields', 'counters', 'presets', 'insights', 'search', 'semantic'];
 
     /**
      * The field a BaseFormatter writes the document type into unless the collection names another.
@@ -121,6 +121,14 @@ class CollectionConfig extends Model
      * Whether the plugin declares the two insights analytics rules for this collection (BR-11).
      */
     public bool $insights = false;
+
+    /**
+     * Search by meaning (semantic search spec §4), or null when the collection searches by words
+     * only. Built as declared; Settings::getProblems() decides whether it can be used.
+     *
+     * @since 1.3.0
+     */
+    public ?SemanticConfig $semantic = null;
 
     /**
      * Whether a live name can be resolved: an explicit name must not resolve to empty.

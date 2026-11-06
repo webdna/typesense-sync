@@ -8,6 +8,7 @@ use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\models\SourceConfig;
 use webdna\typesensesync\tests\fixtures\formatters\BackReferencingFormatter;
 use webdna\typesensesync\tests\fixtures\formatters\ConflictingFormatter;
+use webdna\typesensesync\tests\fixtures\formatters\EmbeddingFormatter;
 use webdna\typesensesync\tests\fixtures\formatters\EventsFormatter;
 use webdna\typesensesync\tests\fixtures\formatters\KindsFormatter;
 use webdna\typesensesync\tests\fixtures\formatters\NewsFormatter;
@@ -24,7 +25,7 @@ class SettingsTest extends Unit
 {
     protected function _after(): void
     {
-        unset($_SERVER['TS_TEST_HOST'], $_SERVER['TS_TEST_KEY'], $_SERVER['TS_TEST_EMPTY']);
+        unset($_SERVER['TS_TEST_HOST'], $_SERVER['TS_TEST_KEY'], $_SERVER['TS_TEST_EMPTY'], $_SERVER['TS_TEST_EMBED_KEY']);
     }
 
     // Connection ------------------------------------------------------------------------------
@@ -494,6 +495,111 @@ class SettingsTest extends Unit
 
         $this->assertSame([], $settings->getWarnings());
         $this->assertTrue($settings->resolveTarget(SourceConfig::KIND_PRODUCT_TYPE, 'shoes')?->isIndexable());
+    }
+
+    // Semantic search (1.3.0) -----------------------------------------------------------------
+
+    public function testAValidSemanticCollectionParsesWithoutProblems(): void
+    {
+        $settings = $this->settings([], ['content' => [
+            'schema' => [['name' => 'summary', 'type' => 'string[]']],
+            'semantic' => ['from' => ['title', 'summary'], 'model' => 'ts/all-MiniLM-L12-v2', 'distanceThreshold' => 0.7],
+        ]]);
+
+        $this->assertSame([], $settings->getProblems([]));
+        $this->assertSame([], $settings->getWarnings());
+        $this->assertSame(['title', 'summary'], $settings->getCollectionConfig('content')?->semantic?->from);
+    }
+
+    public function testACollectionWithoutSemanticHasNoMeaningAndMayKeepAnEmbeddingField(): void
+    {
+        $settings = $this->settings([], null, [
+            ['handle' => 'news', 'collection' => 'content', 'formatter' => EmbeddingFormatter::class],
+        ]);
+
+        $this->assertNull($settings->getCollectionConfig('content')?->semantic);
+        $this->assertSame([], $settings->getProblems([]), 'a 1.2 site\'s own vector field stays valid');
+    }
+
+    /**
+     * TN-4 and TN-3 reach getProblems() through the collection, as every config key does.
+     */
+    public function testSemanticProblemsAreConfigProblems(): void
+    {
+        $this->assertProblem('sets an unknown semantic key "modle"', $this->settings([], ['content' => [
+            'semantic' => ['from' => ['title'], 'model' => 'ts/e5-small', 'modle' => 'x'],
+        ]]));
+
+        $settings = $this->settings([], ['content' => [
+            'semantic' => ['from' => ['title'], 'model' => 'openai/text-embedding-3-small', 'apiKey' => 'sk-literal-secret'],
+        ]]);
+        $this->assertProblem('Put the key in the environment and refer to it as $NAME', $settings);
+        $this->assertStringNotContainsString('sk-literal-secret', implode("\n", $settings->getProblems([])), 'BR-4');
+    }
+
+    /**
+     * TN-1: a missing field, and a field that is not text.
+     */
+    public function testFromMustNameTextFieldsOfTheCollection(): void
+    {
+        $settings = $this->settings([], ['content' => [
+            'schema' => [['name' => 'views', 'type' => 'int32']],
+            'semantic' => ['from' => ['title', 'body', 'views'], 'model' => 'ts/e5-small', 'distanceThreshold' => null],
+        ]]);
+
+        $this->assertProblem('reads its meaning from "body" in "semantic.from", which is not one of its fields', $settings);
+        $this->assertProblem('reads its meaning from "views" in "semantic.from", a int32 field', $settings);
+        $this->assertCount(2, $settings->getProblems([]), '"title" is the formatter\'s string field');
+    }
+
+    public function testASchemaExtraReplacesTheFormattersFieldForFrom(): void
+    {
+        $settings = $this->settings([], ['content' => [
+            'schema' => [['name' => 'title', 'type' => 'int64']],
+            'semantic' => ['from' => ['title'], 'model' => 'ts/e5-small', 'distanceThreshold' => null],
+        ]]);
+
+        $this->assertProblem('"title" in "semantic.from", a int64 field', $settings);
+    }
+
+    /**
+     * TN-2: `embedding` is the plugin's on a semantic collection, from a formatter or the extras.
+     */
+    public function testDeclaringTheMeaningFieldIsAProblem(): void
+    {
+        $semantic = ['from' => ['title'], 'model' => 'ts/e5-small', 'distanceThreshold' => null];
+
+        $this->assertProblem('formatter ' . EmbeddingFormatter::class . ' declares the field "embedding"', $this->settings([], ['content' => ['semantic' => $semantic]], [
+            ['handle' => 'news', 'collection' => 'content', 'formatter' => EmbeddingFormatter::class],
+        ]));
+
+        $this->assertProblem('declares the field "embedding" in its schema', $this->settings([], ['content' => [
+            'schema' => [['name' => 'embedding', 'type' => 'float[]', 'num_dim' => 3]],
+            'semantic' => $semantic,
+        ]]));
+    }
+
+    public function testNothingRoutedMeansNoFieldToCheck(): void
+    {
+        $settings = $this->settings([], ['content' => [
+            'semantic' => ['from' => ['body'], 'model' => 'ts/e5-small', 'distanceThreshold' => null],
+        ]], []);
+
+        $this->assertSame([], $settings->getProblems([]));
+    }
+
+    /**
+     * BR-12: a warning, not a problem, until a threshold applies or null is declared.
+     */
+    public function testNoThresholdIsAWarning(): void
+    {
+        $_SERVER['TS_TEST_EMBED_KEY'] = 'sk-test-1234';
+        $settings = $this->settings([], ['content' => [
+            'semantic' => ['from' => ['title'], 'model' => 'openai/text-embedding-3-small', 'apiKey' => '$TS_TEST_EMBED_KEY'],
+        ]]);
+
+        $this->assertSame([], $settings->getProblems([]));
+        $this->assertSame(['Collection "content": searches will always find something; set semantic.distanceThreshold.'], $settings->getWarnings());
     }
 
     // Helpers ---------------------------------------------------------------------------------

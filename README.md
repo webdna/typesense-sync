@@ -249,6 +249,7 @@ control panel value.
 | `search.publicationWindow` | `true` | Only documents with `postDate <= now` and `expiryDate > now`. |
 | `search.excludeFields` | `[]` | Fields a search with this collection's keys never returns, whatever the browser asks. |
 | `search.preset` | none | The preset every key for this collection names. A parameter the page sends itself, such as `per_page`, still overrides the preset's value; the page cannot name another preset. |
+| `semantic` | none | Search by meaning as well as by words (1.3.0). A map: `from` (required, the string or `string[]` fields the meaning is read from, in order), `model` (required, `ts/<name>` for a model the Typesense server runs, `openai/<name>` for OpenAI or an OpenAI-compatible provider), `apiKey` (a provider model only, and always an `$ENV` reference, never the key itself), `url` (a provider model only, an OpenAI-compatible address), `indexingPrefix` and `queryPrefix`, `weight` (0 to 1, default `0.3`, the meaning's share of the blend) and `distanceThreshold` (0 to 2, or `null` for none). The meaning field is named `embedding`, and no formatter or schema extra on the collection may declare it. |
 
 A collection's live name is always an **alias**. The physical collection behind it is
 `<name>_1`, `<name>_2` and so on, which is how a rebuild happens beside the live version.
