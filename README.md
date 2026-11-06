@@ -17,6 +17,11 @@ safe, filtered search key, by declaring what to index instead of writing a modul
 - **Rules and synonyms editors can manage.** A **Typesense** section in the control panel lets
   editors pin and hide entries for a search, schedule those rules, and say which words mean the
   same thing. Craft keeps the record, so rules survive a rebuild and move between environments.
+- **See what visitors search for.** The **Insights** tab shows the popular searches and the searches
+  that found nothing over the last 7, 30 or 90 days, with the change on the period before. A
+  search that found nothing becomes a synonym or a rule in two clicks. **Stopwords** lets editors
+  name the words search ignores, and **presets** keep a collection's search settings in config
+  instead of the page's JavaScript.
 
 The plugin owns the machinery: queueing, batching, safe rebuilds and keys. Your site owns the
 meaning: which content goes where, and what a result looks like.
@@ -33,6 +38,8 @@ meaning: which content goes where, and what a result looks like.
 - [Joined collections](#joined-collections)
 - [Analytics](#analytics)
 - [Rules and synonyms](#rules-and-synonyms)
+- [Stopwords](#stopwords)
+- [Search insights](#search-insights)
 - [Control panel](#control-panel)
 - [Console commands](#console-commands)
 - [Extension points](#extension-points)
@@ -151,6 +158,10 @@ differs, so a deploy with no config change sends nothing. It never reindexes; it
 `sync` is needed. If Typesense cannot be reached it exits `1`, so your deploy script decides
 whether that fails the deploy: leave it to fail, or append `|| true` to let the deploy go on and
 apply later.
+
+**Upgrading from 1.1 to 1.2 needs this step at once.** From 1.2 every search key names the
+collection's stopwords set, and `collections/apply` is what creates it, so search through the
+plugin's keys fails between the deploy and the first `collections/apply`.
 
 If an insights rule goes missing anyway (deleted in the Typesense dashboard, say), the daily
 `insights/update` creates it again before it reads the counts. It never changes a rule that exists.
@@ -391,6 +402,44 @@ key is signed with the search-only key, never the admin key.
   `ttl` serves an expired key, and search fails for anonymous visitors. Use `expiresAt` to set the
   cache lifetime, or fetch the config from an uncached endpoint.
 
+### Presets
+
+A preset names a collection's search settings once, in config, so the page's JavaScript does not
+repeat them:
+
+```php
+'content' => [
+    // …
+    'presets' => [
+        'default' => ['query_by' => 'title,summary,body', 'query_by_weights' => '4,2,1', 'per_page' => 12],
+        'compact' => ['query_by' => 'title', 'per_page' => 5],
+    ],
+    'search' => ['preset' => 'default'],
+],
+```
+
+`collections/apply` and `setup` push each preset as `<live name>_<handle>`, and change only one that
+differs. Every key for the collection names its `search.preset`, and
+`craft.typesense.searchConfig('content', {preset: 'compact'})` names another declared one. A
+parameter the page sends itself, such as `per_page` or `sort_by`, still overrides the preset's
+value, which is Typesense's own order. The page cannot name a different preset, or switch the
+preset off.
+
+**Override `query_by` and `query_by_weights` together, or neither.** A page that sends its own
+`query_by` keeps the preset's weights, and Typesense refuses every search whose number of weights
+differs from the number of fields. With a preset, let the page leave out what the preset sets.
+`examples/alpine/search.js` sends `query_by` and `per_page` (its `queryBy` and `perPage` options),
+so change it when you adopt a preset.
+
+A preset may not set `collection`, `q`, `filter_by`, `exclude_fields`, `expires_at`, `stopwords`,
+`preset` or `searches`: the plugin or the request owns those. A preset that breaks this is reported
+as a problem and never pushed, and a key naming it is not made. `collections/status` and the utility
+show each preset as in step, different or missing, and list any preset under the collection's name
+that config does not declare. The plugin never deletes a preset.
+
+Presets are config, never the control panel: a wrong setting breaks every search, which is a
+developer's change to make and test.
+
 ## Joined collections
 
 A formatter declares a reference into another collection through the `SchemaContext` it is given:
@@ -463,7 +512,9 @@ never one made by hand or by another environment. It keeps the collected counts.
 
 Editors with the **Manage Typesense rules** permission (`typesense-sync:manageRules`; admins always
 have it) get a **Typesense** item in the control panel nav. It has a page for each declared
-collection, with two tabs. The nav item appears only while the connection is configured.
+collection, with four tabs: **Rules**, **Synonyms**, [**Stopwords**](#stopwords) and
+[**Insights**](#search-insights). The nav item appears only while the connection is configured.
+Someone with only **View search insights** sees the Insights tab and nothing else.
 
 - **Rules.** "When someone searches *garden*, show these entries first, in this order, and never
   show that one." A rule has a search term, matched **Exact** or **Contains**, up to 20 pinned
@@ -544,6 +595,103 @@ Prune deletes the rows in Craft only. Without the collection's config the plugin
 sets, so they stay in Typesense, as they do on uninstall. Remove them by hand, as in
 [Uninstalling](#uninstalling).
 
+## Stopwords
+
+The **Stopwords** tab lists the words search ignores. With *the* as a stopword, a search for
+"the garden room" searches "garden room". Type one word per line and choose **Add**; delete a word
+from the table. Every change is live on save, like a rule.
+
+- **One word per entry.** Typesense ignores single words only, so "care home" is refused rather
+  than split into two stopwords that would drop *care* and *home* from every search. A word is 1 to
+  64 characters, with no spaces or punctuation, and is kept in lower case. A collection holds up to
+  1,000. If any word in a batch is refused, none is added, and the page says why for each.
+- **A search made only of stopwords finds nothing**, so keep the list to words that never carry the
+  meaning of a search on their own.
+- **Nothing changes in the site's code.** Every key the plugin signs names the collection's
+  stopwords set, `<live alias>_stopwords`, and the browser cannot switch it off or name another.
+  A search made with some other key ignores them.
+
+The set exists even with no words, holding one inert placeholder word
+(`typesensesyncnostopwords`), because Typesense refuses an empty set and fails every search that
+names a missing one. `collections/apply` and `setup` create it, and it shows in the collection's
+state with the rule and synonym sets: *not live yet*, *out of step* (when someone edits it in the
+Typesense dashboard), or nothing when it matches. Typesense stores words folded to plain letters
+(*café* as *cafe*), and the plugin compares them the same way.
+
+Stopwords travel with the rules: `rules/export` writes a `stopwords` list, and `rules/import`
+replaces a collection's stopwords only when the file has one, so a file from 1.1 leaves them alone.
+A set made by hand in Typesense is copied in with:
+
+```bash
+php craft typesense-sync/rules/adopt content --stopword-set=my_stopwords
+```
+
+It lists any word it cannot take, and keeps the original set.
+
+## Search insights
+
+```php
+'collections' => [
+    'content' => [
+        // …
+        'insights' => true,
+    ],
+],
+```
+
+`insights => true` gives the collection an **Insights** tab: the 50 most popular searches and the
+50 searches that found nothing, over the last 7, 30 or 90 days, with how each popular search moved
+against the period before (*Up 40%*, *Down 10%*, *New*). Beside a search that found nothing,
+**Add synonym** and **Add rule** open the usual forms with the search filled in. Nothing is saved
+until the editor saves. Once a search has an enabled synonym or rule, the list says so.
+
+It needs the server's search analytics (see [Analytics](#analytics)) and `analytics.enabled`. The
+setting declares two analytics rules for the collection, `insights_popular` and `insights_nohits`,
+each keeping its searches in its own destination collection (`<live name>_insights_popular`,
+`<live name>_insights_nohits`, up to `analytics.insightsLimit` searches). `collections/apply`
+creates them, `analytics/status` reports them, and switching `insights` back off deletes the two
+rules on the next apply, keeping their destinations.
+
+### The daily update
+
+Typesense keeps only a running all-time count per search, with no dates. So once a day the plugin
+copies the counts into Craft and keeps what each search gained since the update before. Schedule
+it daily:
+
+```bash
+php craft typesense-sync/insights/update           # every collection with insights on
+php craft typesense-sync/insights/update content   # one collection
+```
+
+- **The first update is a starting point.** It records where the counts stand and adds nothing, so
+  years of history never land on one day. Figures start from the second update, on a later day.
+- **Running it again the same day changes nothing.** The command and the job can overlap safely.
+- **Opening Insights when the last update is over a day old queues one update** through Craft's
+  queue, so a site without a scheduler still fills in, as long as someone looks. The page never waits
+  for it.
+- **It repairs itself.** If an insights rule or its destination has gone missing, the update makes
+  it again before reading. It never changes one that exists.
+- It exits `1` when a collection could not be read, and writes nothing for that collection.
+
+Days are UTC. **Popular searches are exact; the long tail is approximate.** Typesense keeps only the
+top `insightsLimit` searches, so a rare search can drop off its list and come back with its count
+restarted. The update counts what was gained, never a fall, so a search is never negative.
+
+Typesense records a search once the visitor pauses typing, and merges repeats from one visitor, so a
+count is visits that searched, not keystrokes. **Typesense cannot be asked whether it is recording**:
+a server without analytics accepts the rules and records nothing. When updates have run on two or
+more days and found no searches, the tab says the server may not have search analytics switched on.
+
+### Privacy
+
+The plugin stores **counts per search term, per day**, never who searched: no visitor, IP address or
+session. A term is still the visitor's own text and can contain a name or other personal detail they
+typed. Counts are deleted after **400 days**. Typesense's destination collections hold the same
+terms, as all-time totals, until you delete them. Mention site search in your privacy notice if it
+covers what visitors type.
+
+The destinations are read with the admin key on the server, never by the browser.
+
 ## Control panel
 
 **Utilities → Typesense Sync** shows the connection, any configuration problems and warnings. For
@@ -554,7 +702,16 @@ recreate run as queue jobs. When analytics is declared, the utility also shows e
 the server; apply rules with `analytics/apply`. Each collection also shows the state of its rule
 and synonym sets, any set linked by hand, and rows left by collections no longer declared.
 
-The **Typesense** section is described in [Rules and synonyms](#rules-and-synonyms).
+The **Typesense** section is described in [Rules and synonyms](#rules-and-synonyms),
+[Stopwords](#stopwords) and [Search insights](#search-insights). It has two permissions:
+
+| Permission | Gives |
+|---|---|
+| **Manage Typesense rules** (`typesense-sync:manageRules`) | Every tab, including Insights with its Add synonym and Add rule buttons |
+| **View search insights** (`typesense-sync:viewInsights`) | The Insights tab alone, without the buttons |
+
+The utility also shows each collection's stopwords set and presets, and the insights rules sit with
+the other analytics rules.
 
 **Sync to Typesense** is an element index action and an edit-screen action menu item for declared
 entries, categories, users and products.
@@ -574,12 +731,14 @@ Sync** permission (`utility:typesense-sync`).
 | `typesense-sync/collections/apply [--collection=h] [--dry-run]` | Create or alter in place, then push sets, presets and analytics rules; the deploy step |
 | `typesense-sync/collections/recreate --collection=h [--confirm=h]` | Rebuild beside the live version, then swap |
 | `typesense-sync/analytics/status\|apply\|report\|create-events-key\|remove` | See [Analytics](#analytics); `--dry-run`, `--limit` |
-| `typesense-sync/rules/export <collection> [--file=path]` | Write a collection's rules and synonyms as JSON |
-| `typesense-sync/rules/import <file> [--confirm=h]` | Replace a collection's rules and synonyms with an export's |
-| `typesense-sync/rules/adopt <collection> --curation-set=n\|--synonym-set=n` | Copy a hand-made set in, then unlink it |
-| `typesense-sync/rules/prune <collection> [--confirm=h]` | Delete the rows of a collection no longer declared |
+| `typesense-sync/rules/export <collection> [--file=path]` | Write a collection's rules, synonyms and stopwords as JSON |
+| `typesense-sync/rules/import <file> [--confirm=h]` | Replace a collection's rules and synonyms (and its stopwords, when the file has them) with an export's |
+| `typesense-sync/rules/adopt <collection> --curation-set=n\|--synonym-set=n\|--stopword-set=n` | Copy a hand-made set in; a curation or synonym set is then unlinked |
+| `typesense-sync/rules/prune <collection> [--confirm=h]` | Delete the rules, synonyms, stopwords and search counts of a collection no longer declared |
+| `typesense-sync/insights/update [<collection>]` | The [daily update](#the-daily-update) of search insights |
 
-`setup`, `collections/apply` and `collections/status` include each collection's rule and synonym sets.
+`setup`, `collections/apply` and `collections/status` include each collection's rule, synonym and
+stopwords sets and its presets.
 
 Flush, recreate, import and prune ask you to type the collection's handle, or take it as `--confirm=<handle>` in
 scripts. A non-interactive run without `--confirm` is refused.
@@ -689,7 +848,7 @@ Event::on(Search::class, Search::EVENT_DEFINE_SCOPED_KEY, function(DefineScopedK
 ### Services
 
 On `TypesenseSync::getInstance()`: `client`, `targets`, `sync`, `collections`, `search`,
-`analytics`, `rules`, `presets` and `rulesTransfer`. The methods named in this README are public API. Other public methods may change in a
+`analytics`, `rules`, `presets`, `insights` and `rulesTransfer`. The methods named in this README are public API. Other public methods may change in a
 minor release.
 
 ## Several environments, one cluster
@@ -700,8 +859,10 @@ minor release.
   another.
 - Analytics rule names follow the live name, so each environment's rules are its own, and `remove`
   never touches another's.
-- Rule and synonym set names follow the live name too, so each environment's rules are its own. Move
-  them between environments with `rules/export` and `rules/import`.
+- Rule, synonym and stopwords set names follow the live name too, so each environment's rules are
+  its own. Move them between environments with `rules/export` and `rules/import`.
+- Preset and insights rule names follow the live name, so each environment's insights count only
+  the searches made against its own collections.
 
 ## Troubleshooting
 
@@ -718,10 +879,12 @@ minor release.
 
 ## Uninstalling
 
-Uninstalling removes the plugin's settings and its rules and synonyms tables, and stops the syncing.
-**It does not delete anything on the Typesense server.** The rule and synonym sets stay linked and
-keep applying to search, since removing them would change live results. The collections may be serving another environment. To remove them, first
-remove the analytics rules while the plugin is still installed:
+Uninstalling removes the plugin's settings and its tables (rules, synonyms, stopwords, search
+counts and the record of insights updates), and stops the syncing. **It does not delete anything on
+the Typesense server.** The rule and synonym sets stay linked and keep applying to search, since
+removing them would change live results. The stopwords sets, presets and insights rules stay too.
+The collections may be serving another environment. To remove them, first remove the analytics
+rules, insights rules included, while the plugin is still installed:
 
 ```bash
 php craft typesense-sync/analytics/remove
@@ -748,7 +911,19 @@ curl -X DELETE "https://$TYPESENSE_HOST/synonym_sets/prod_content_synonyms" -H "
 Leave out of the PATCH any set someone else linked that should stay. Deleting the collection itself
 removes its links too.
 
-`GET /aliases`, `GET /collections`, `GET /curation_sets` and `GET /synonym_sets` list what is there. Delete the search-only key and the events
+A stopwords set and a preset are not linked to anything, so delete them directly. Once the plugin
+is gone nothing names them, but a search key or page that still does fails, so delete them last:
+
+```bash
+curl -X DELETE "https://$TYPESENSE_HOST/stopwords/prod_content_stopwords" -H "X-TYPESENSE-API-KEY: $TYPESENSE_API_KEY"
+curl -X DELETE "https://$TYPESENSE_HOST/presets/prod_content_default"     -H "X-TYPESENSE-API-KEY: $TYPESENSE_API_KEY"
+```
+
+The insights destinations (`prod_content_insights_popular`, `prod_content_insights_nohits`) are
+ordinary collections, deleted like the others above.
+
+`GET /aliases`, `GET /collections`, `GET /curation_sets`, `GET /synonym_sets`, `GET /stopwords` and
+`GET /presets` list what is there. Delete the search-only key and the events
 key through `/keys` if nothing else uses them.
 
 ## Support

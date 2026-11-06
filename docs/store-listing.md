@@ -4,7 +4,8 @@
 19 Oct 2026 (spec Appendix A, #1, #3 and #4); the screenshots are still Sam's. Nothing here is
 published until Sam submits it. **1.1.0 (30 Oct 2026):** the *Rules and synonyms* paragraph, the
 keywords and screenshots 6–7 are new, drafted by Claude and not yet reviewed (rules spec Appendix A
-#2).
+#2). **1.2.0 (6 Nov 2026):** the *Search insights* paragraph, the stopwords and presets lines, the
+keywords and screenshots 8–9 are new, drafted by Claude and not yet reviewed.
 
 ## Fields
 
@@ -15,7 +16,7 @@ keywords and screenshots 6–7 are new, drafted by Claude and not yet reviewed (
 | Package | `webdna/typesense-sync` |
 | Short description | Keep your content in a Typesense search index, with safe, filtered search keys for your pages. |
 | Categories | Search · Developer Tools |
-| Keywords | typesense, search, index, instant search, search keys, analytics, curation, synonyms, pinned results |
+| Keywords | typesense, search, index, instant search, search keys, analytics, curation, synonyms, pinned results, search insights, stopwords, no results |
 | Edition | One edition: **$99**, renewal **$29** a year (Sam, 19 Oct 2026) |
 | Licence | Craft License |
 | Requires | Craft CMS 5.6+, PHP 8.2+, Typesense 30.0+ |
@@ -59,6 +60,19 @@ change is live on save. Craft keeps the record, so rules survive every rebuild, 
 to production by export and import, and a change made in the Typesense dashboard is shown as out of
 step and put back. A set someone already made by hand can be adopted in one command.
 
+### See what visitors search for
+
+Switch on insights for a collection and an **Insights** tab shows the most popular searches and the
+searches that found nothing over the last 7, 30 or 90 days, with how each moved against the period
+before. Beside a search that found nothing, *Add synonym* and *Add rule* open the form with the
+search filled in, so a failed search is fixed in two clicks, and the list says once it has been. A
+separate permission lets someone see insights without changing anything. Only totals per search
+term are kept, never who searched, for 400 days.
+
+Editors can also list **stopwords**, the words search ignores, live on save with no change to the
+site's code. Developers can name a collection's search settings once as **presets** in config,
+instead of repeating them in the page's JavaScript.
+
 ### Built in, off until you need it
 
 - Users, categories and Craft Commerce products as sources
@@ -85,6 +99,9 @@ Requires Typesense 30.0 or later, self-hosted or Typesense Cloud.
 5. A search page built from `examples/alpine/search.twig`.
 6. The Typesense section's Rules tab: several rules, one Scheduled, drag handles showing.
 7. A rule's edit screen with two pinned entries and one hidden.
+8. The Insights tab over 30 days: popular searches with their change, and no-result searches with
+   *Has a synonym* on one and the Add buttons on the rest.
+9. The Stopwords tab with a handful of words.
 
 ## Before submitting
 
@@ -96,3 +113,5 @@ Requires Typesense 30.0 or later, self-hosted or Typesense Cloud.
 - [ ] `1.0.0` tagged with a matching `CHANGELOG.md` heading
 - [ ] 1.1.0: the rules paragraph, keywords and screenshots 6–7 reviewed (rules spec Appendix A #2)
 - [ ] `1.1.0` tagged with a matching `CHANGELOG.md` heading
+- [ ] 1.2.0: the insights paragraph, keywords and screenshots 8–9 reviewed
+- [ ] `1.2.0` tagged with a matching `CHANGELOG.md` heading

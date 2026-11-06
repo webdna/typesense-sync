@@ -852,9 +852,63 @@ in flight at once.
       no lock fails TN-16; no permission override fails 4 tests; reading the state fails the
       no-Typesense test; TN-10 failed on the unencoded table before the fix. B5 #1 green on 8.2 +
       8.4: 315 unit + 213 integration; #2 no output; #3 valid.
-- [ ] **5.1 Release** - README (stopwords, presets, insights, the daily command, privacy note),
+- [x] **5.1 Release** - README (stopwords, presets, insights, the daily command, privacy note),
       CHANGELOG `1.2.0`, translations, `docs/store-listing.md`, craft5 browser pass (B5 #4)
       Rules: BR-7, BR-22 · Verify: B5 #1-#4
+      *As built (6 Nov 2026):* **README:** intro bullet; contents; *On every deploy* names the
+      1.1 → 1.2 upgrade trap (search through the plugin's keys fails until the first
+      `collections/apply`); **Presets** under Search pages (example, push, the key, override
+      order, reserved keys, state, config-only); **Stopwords** and **Search insights** sections
+      (the tab, the rules and destinations, *The daily update* with its five behaviours,
+      approximate long tail, recording caveat BR-23, **Privacy**: counts per term per day, no
+      visitor, 400 days, destinations hold all-time totals); the section now has four tabs and a
+      two-permission table; console table (`insights/update`, `--stopword-set`, export/import/prune
+      wording); environments; services gain `insights`; **Uninstalling (BR-7)** names the three
+      tables and the `curl` deletes for stopwords sets and presets (`analytics/remove` already
+      takes the insights rules: `getAnalyticsRules()` includes them). **CHANGELOG `1.2.0`**
+      (dated 6 Nov; Sam re-dates at tagging as for 1.1.0) opens with an IMPORTANT note on the
+      upgrade trap; Added / Changed / Fixed, Fixed = the editable-table escaping (TN-10, a 1.1
+      bug for an editor's own words); the café fold is not listed (never released).
+      **Translations:** no new strings in 5.1; `TranslationsTest` green. **Store listing:** a
+      *See what visitors search for* paragraph, keywords, screenshots 8–9, two checklist lines,
+      all unreviewed. **Browser pass found two things.** (1) **Fixed:** the Stopwords tab's
+      "n of 1000" line was half covered by the table, since Craft's `.tablepane` has
+      `margin-top: -22px`; the line now sits under the table. (2) **Documented:** a page sending
+      its own `query_by` keeps the preset's `query_by_weights`, and Typesense refuses every
+      search whose counts differ ("Number of weights in `query_by_weights` does not match");
+      `examples/alpine/search.js` always sends `query_by` and `per_page`, so the README says to
+      override both or neither and to change the example when adopting a preset. The example is
+      unchanged (told Sam). **craft5 setup:** `content` gained `insights => true`, preset
+      `default` (`title,summary,keywords` / `4,2,1` / 12) and `search.preset`; it was in exactly
+      the upgrade-trap state (three stopwords sets missing), and `collections/apply` pushed them,
+      the preset and both insights rules with destinations, exit 0. Fixture counts were written
+      to `typesensesync_searchcounts` (11 rows, 1 Sep to 5 Nov) and one backdated update row.
+      Signed in with `users/impersonate`, no password typed.
+      **B5 #4, per item:**
+      Stopwords empty state (explanation, *the garden room*, one word per entry) - PASS ·
+      add refused ("the" + "care home": "“care home”: One word per entry.", nothing saved, the
+      words kept in the box) - PASS · add ("the", "near" → "2 of 1000 stopwords.") - PASS ·
+      delete ("Delete the stopword “near”?" → "Stopword deleted.", *the* left; the count line
+      stays 2 until reload, server-rendered) - PASS · front-end search through `/search`'s key:
+      *the* finds 0 (12 with the admin key and no stopwords), *the story* = *story* (7),
+      `stopwords=` from the browser still 0, `per_page` 12 from the preset and `per_page=2`
+      overrides it - PASS · Insights 7 days (garden room 30 Up 50%, harbour 10 Down 50%, boat
+      hire 5 New), 30 (+ sea view 15) and 90 (sea view 55) and the period select going to
+      `?days=30` - PASS · `</textarea><b>x</b>` shown as text in the table, the synonym form's
+      textarea and the rule's query - PASS · Add synonym prefill (*nursing hom* + a blank row;
+      saved with *nursing home*, "Synonym group saved.") → *Has a synonym* - PASS · Add rule
+      prefill (*lighthouse tour*, Exact; saved with one pin) → *Has a rule* - PASS (the entry
+      picker's Select hangs in a driven tab, rAF, so the pin went in as `pins[0][]` on the real
+      form) · view-only user (`insights-viewer`): nav item shown, `/admin/typesense/content`
+      lands on Insights, no tab strip, no Add buttons, statuses shown, rules / stopwords /
+      synonyms/new 403 - PASS · empty states: *off* (people), *waiting* ("Figures appear after
+      two daily updates…" + "An update has been queued."), *started* ("Insights started on 6 Nov
+      2026. Figures appear after the next daily update.", after the queued job ran), and
+      *unrecorded* ("No searches have been recorded since 4 Nov 2026. The Typesense server may
+      not have search analytics switched on.") - PASS. *analytics-off* not driven (tested).
+      **Copy notes for Sam:** "Down 50%" wraps in the narrow Change column; the "last updated"
+      line uses Craft's short date ("06/11/2026, 09:43") beside the states' "6 Nov 2026".
+      B5 #1 green on 8.2 + 8.4: 315 unit + 213 integration; #2 no output; #3 valid.
 
 ---
 
@@ -941,12 +995,12 @@ of the machinery those notes describe, and the notes hold its traps.
 
 ## B4. Definition of done
 
-- [ ] Every AC in §7 passes; TS-1 to TS-10, TN-1 to TN-19 and TN-21 automated where §7 says so
-- [ ] Every BR in §5 is enforced; BR-3, BR-14 and BR-20 are mutation-checked
-- [ ] The test hooks in §7 exist
-- [ ] The regression checks in §7 pass, including the upgrade from 1.1.0
-- [ ] B5 runs clean on PHP 8.2 and 8.4
-- [ ] The craft5 browser pass (B5 #4) is recorded in task 5.1's line
+- [x] Every AC in §7 passes; TS-1 to TS-10, TN-1 to TN-19 and TN-21 automated where §7 says so
+- [x] Every BR in §5 is enforced; BR-3, BR-14 and BR-20 are mutation-checked
+- [x] The test hooks in §7 exist
+- [x] The regression checks in §7 pass, including the upgrade from 1.1.0
+- [x] B5 runs clean on PHP 8.2 and 8.4
+- [x] The craft5 browser pass (B5 #4) is recorded in task 5.1's line
 
 ## B5. Verification
 
