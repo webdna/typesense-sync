@@ -263,7 +263,8 @@ warnings, README); Sam approves at the 6.2 review, as for 1.2.
 
 - **Stub embedder** (to make): an OpenAI-compatible service in `docker-compose.yml` (`embedder`)
   returning deterministic vectors (a hashed bag of words) and answering 401 to a key other than
-  `stub-key`. It lets the integration suite exercise the provider route, the key scrubbing and the
+  `stub-key` (or `stub-key-2`, the rotation target), with a call log and delay / fail / down switches
+  (`tests/embedder/router.php`). It lets the integration suite exercise the provider route, the key scrubbing and the
   refusals without a model download or a real account.
 - **Real-model Typesense** (to make): a `typesense-semantic` service with at least 1 GB, used only by the
   `real-model` group, with `TYPESENSE_SKIP_MEM_CHECK=1`. Without that variable the server's host-wide
@@ -421,8 +422,18 @@ and 4 are independent and may run in either order.
       (e) about 320 MB, and the host-wide memory check (BR-8, TN-12); (f) about 13 docs/s, 50 docs and
       120 s confirmed, refusal texts recorded (BR-8, BR-13); (g) `num_dim`, `hnsw_params`, `vec_dist`
       (BR-5). Twelve dated entries under the profile's "Embedding fields".
-- [ ] **1.2 Stub embedder** - `tests/embedder/` (a tiny PHP service), `docker-compose.yml`, `codeception.yml` env
+- [x] **1.2 Stub embedder** - `tests/embedder/` (a tiny PHP service), `docker-compose.yml`, `codeception.yml` env
       Rules: (test data) - Verify: `curl` from the php container returns a vector for `stub-key` and 401 otherwise
+      *As built (6 Nov):* `tests/embedder/router.php` under `php -S` with 8 workers (the `embedder` service,
+      Typesense model `openai/<any>`, url `http://embedder:8000`). Accepts `stub-key` and `stub-key-2`
+      (TS-4's rotation); a 401 echoes the key, `unknown-model` is a 404. Switches for the tests:
+      `/_stub/calls` (GET the log of every call - key, model, input count; DELETE to empty it) and
+      `/_stub/config` (PUT `delay` seconds per call for TN-7, `failAfter` n for a mid-import outage,
+      `down` → 503 for TN-10; DELETE resets). The env is the php service's (`TYPESENSE_TEST_EMBEDDER_URL`,
+      `_EMBED_KEY`, `_EMBED_KEY_ROTATED`); `codeception.yml` already reads it (`params: env`) and needed no
+      change. Checked by curl from the php container (vector for both keys, 401, 404, delay, failAfter,
+      down, 20 parallel calls all logged) and end to end on 30.0: create refused with the key echoed,
+      create, import, hybrid search, search failing while `down`.
 - [ ] **2.1 The `semantic` key** - `src/models/CollectionConfig.php`, `src/models/Settings.php` (problems, warnings), new `src/models/SemanticConfig.php`
       Rules: BR-1, BR-2, BR-3, BR-12 (warning only) - Verify: B5 #1, TN-1 to TN-4
 - [ ] **2.2 The generated field and its comparison** - `src/services/Collections.php` (`getDesiredFields`, `normalise`), `Settings::comparableField`

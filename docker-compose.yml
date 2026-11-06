@@ -1,7 +1,7 @@
 # Test containers. Nothing here is a real site or a real cluster: the integration suite writes
 # only to this Typesense, under the `test_` collection prefix.
 #
-#   docker compose up -d mysql typesense
+#   docker compose up -d mysql typesense embedder
 #   docker compose run --rm php composer check
 #   PHP_VERSION=8.4 docker compose run --rm php composer check
 
@@ -30,10 +30,17 @@ services:
       TYPESENSE_TEST_PORT: "8108"
       TYPESENSE_TEST_PROTOCOL: http
       TYPESENSE_TEST_API_KEY: typesense-sync-test-admin-key
+      # The stub embedder (semantic search spec §7): the provider URL Typesense calls, the key it
+      # accepts, a second accepted key for rotation (TS-4) and the switches/log the tests drive.
+      TYPESENSE_TEST_EMBEDDER_URL: http://embedder:8000
+      TYPESENSE_TEST_EMBED_KEY: stub-key
+      TYPESENSE_TEST_EMBED_KEY_ROTATED: stub-key-2
     depends_on:
       mysql:
         condition: service_healthy
       typesense:
+        condition: service_started
+      embedder:
         condition: service_started
 
   mysql:
@@ -60,6 +67,24 @@ services:
       "--analytics-minute-rate-limit=10000"]
     tmpfs:
       - /data
+
+  embedder:
+    # Stub embedder (semantic search spec §7, task 1.2): an OpenAI-compatible embeddings service
+    # answering deterministic vectors, 401 to any key but STUB_KEYS (echoing the key, as OpenAI
+    # does), with a call log and delay / fail / down switches - tests/embedder/router.php says how.
+    # Typesense reaches it as http://embedder:8000 with model_name "openai/<anything>". Workers,
+    # because Typesense embeds several batches at once.
+    build:
+      context: docker/php
+      args:
+        PHP_VERSION: "8.2"
+    image: typesense-sync-php:8.2
+    command: ["php", "-S", "0.0.0.0:8000", "/stub/router.php"]
+    environment:
+      PHP_CLI_SERVER_WORKERS: "8"
+      STUB_KEYS: stub-key,stub-key-2
+    volumes:
+      - ./tests/embedder:/stub:ro
 
   typesense-probe:
     # Probe only (semantic search spec, task 1.1): a 30.0 server with room for a built-in model,
