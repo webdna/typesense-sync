@@ -59,8 +59,13 @@
           document.getElementById('ts-period').addEventListener('change', (event) => event.target.form.submit());
         {% endjs %}
 
-        <table class="data fullwidth" data-ts-insights-table="popular">
-          <caption class="ts-caption">{{ 'Popular searches'|t('typesense-sync') }}</caption>
+        <h2 id="ts-popular-heading" class="ts-insights-heading">{{ 'Popular searches'|t('typesense-sync') }}</h2>
+        <table class="data fullwidth fixed-layout ts-insights-table" aria-labelledby="ts-popular-heading" data-ts-insights-table="popular">
+          <colgroup>
+            <col>
+            <col class="ts-col-searches">
+            <col class="ts-col-end">
+          </colgroup>
           <thead>
             <tr>
               <th scope="col">{{ 'Search'|t('typesense-sync') }}</th>
@@ -73,7 +78,7 @@
               <tr data-ts-insights-row data-change="{{ row.change ?? 'new' }}">
                 <th scope="row">{{ row.query }}</th>
                 <td>{{ row.searches|number }}</td>
-                <td>
+                <td class="nowrap">
                   {%- if row.change is null -%}
                     {{ 'New'|t('typesense-sync') }}
                   {%- elseif row.change > 0 -%}
@@ -91,8 +96,18 @@
           </tbody>
         </table>
 
-        <table class="data fullwidth" data-ts-insights-table="nohits">
-          <caption class="ts-caption">{{ 'Searches with no results'|t('typesense-sync') }}</caption>
+        <h2 id="ts-nohits-heading" class="ts-insights-heading">{{ 'Searches with no results'|t('typesense-sync') }}</h2>
+        <table class="data fullwidth fixed-layout ts-insights-table" aria-labelledby="ts-nohits-heading" data-ts-insights-table="nohits">
+          <colgroup>
+            <col>
+            <col class="ts-col-searches">
+            {% if canManageRules %}
+              <col class="ts-col-status">
+              <col class="ts-col-actions">
+            {% else %}
+              <col class="ts-col-end">
+            {% endif %}
+          </colgroup>
           <thead>
             <tr>
               <th scope="col">{{ 'Search'|t('typesense-sync') }}</th>
@@ -126,8 +141,20 @@
             {% endfor %}
           </tbody>
         </table>
+        {#
+          Craft's System Report pattern: an h2 over each table.data. Both tables share their first two
+          columns' widths, and Change spans Status plus the buttons, so the columns line up. The
+          header is a step darker than Craft's gray-050, which is also its row hover colour.
+        #}
         {% css %}
-          .ts-caption { caption-side: top; text-align: start; font-weight: bold; padding-block: var(--l) var(--s); }
+          .ts-insights-heading { font-size: 18px; margin-block: 32px var(--m); }
+          .ts-insights-table { --ts-searches: 8rem; --ts-status: 10rem; --ts-actions: 13rem; }
+          .ts-insights-table .ts-col-searches { width: var(--ts-searches); }
+          .ts-insights-table .ts-col-status { width: var(--ts-status); }
+          .ts-insights-table .ts-col-actions { width: var(--ts-actions); }
+          .ts-insights-table .ts-col-end { width: calc(var(--ts-status) + var(--ts-actions)); }
+          table.data.ts-insights-table thead th { background-color: var(--gray-100); }
+          .ts-insights-table tbody th { overflow-wrap: anywhere; }
         {% endcss %}
       {% endif %}
 
