@@ -1194,11 +1194,42 @@ removed by 1.6-1.10. Build 1R in order: 1.6 storage, 1.7 the service, 1.8 the ke
       applied, `harbour_{content,people,products}_stopwords` deleted, `collections/apply` created
       `common_en` (en, 54), exit 0. The browser pass is 5.2's (B5 #4). B5 #1 green on 8.2 + 8.4:
       318 unit + 226 integration; #2 no output; #3 valid.
-- [ ] **1.10 Transfer and console** - `src/services/RulesTransfer.php` (export `stopwords` as
+- [x] **1.10 Transfer and console** - `src/services/RulesTransfer.php` (export `stopwords` as
       `null` or `{set, locale, words}`; read and import per BR-6; adopt's stopwords option and its
       strings removed), `src/console/controllers/RulesController.php` (`--stopword-set` gone; import
       and prune wording), the utility's orphans line
       Rules: BR-6 · Verify: B5 #1, TS-9, regression row 3
+      *As built (6 Nov 2026):* 1.7 had already done adopt's option (gone), prune's wording and counts,
+      and the utility's orphans line ("…stopword picks and search counts…"); prune never deletes a
+      set (TS-9 step 6, `testPruneDeletes…`). **Export** reads the pick from Craft and asks the server
+      only when there is one: `stopwords` is `null` for none, else `{set, locale, words}` with words
+      sorted `SORT_STRING`. **One case BR-6 does not name:** a pick whose set is missing on the server
+      (TN-3) leaves the key **out** and lists a left-out line, since `null` would make an import
+      clear the target's pick; an import of that file keeps the pick it finds. A `SyncException`
+      (pick present, server unreachable) is "Nothing was exported: …", exit 1. **Read:** `stopwords`
+      optional within version 1; when present and not null it needs a non-empty `set`, a string
+      `locale` and a list of strings, else "The file’s stopwords are malformed…". **Import** decides
+      the pick before writing anything (`plannedPick()`): no key → pick untouched; `null` → none; a
+      set the server has → picked and left alone, `differs` when its words, normalised and folded as
+      the server keeps them in its locale and sorted, are not the file's; a missing set →
+      `StopwordSet` from the file (`normaliseWords($words, $locale)`) validated by BR-2 up front, so a
+      refused word refuses the whole import ("Stopword set X in the file was refused: …"). The set is
+      written and the pick saved **last inside the rows' transaction**, so a refused rule creates no
+      set; `saveSet()` asks the server again there, so a set made in the meantime is refused, not
+      overwritten. `import()` returns `stopwords: null | {set, created, differs}`. **Console:** the
+      confirmation adds "…, and the stopword set it uses." only when the file has the key; after
+      import one line says what became of the pick ("The file has no stopwords, so X keeps the set
+      it uses." / "X now uses no stopword set." / "Created stopword set S from the file; X now uses
+      it." / "X now uses stopword set S."), and a yellow line when an existing set's words differ,
+      pointing to the Stopwords screen and saying the set is shared; a `SyncException` is "Nothing
+      was imported: …", exit 1. Help text names stopwords. 10 new strings. Tests: integration
+      `RulesConsoleTest` +4 (TS-9 steps 1-4 incl. the same words reordered and upper-cased not a
+      difference, and regression row 3; step 5 with "care home" plus a good set in a file whose
+      rule is refused - nothing created, pick and rows unchanged; the missing-pick export; step 7
+      through `options('adopt')`), unit `RulesTransferTest` +1 and 5 bad-file cases. Mutation-checked:
+      overwriting an existing set and reading a missing key as none each fail the steps 1-4 test;
+      writing the set before the rows fails the step 5 test. B5 #1 green on 8.2 + 8.4: 324 unit + 230
+      integration; #2 no output; #3 valid.
 - [ ] **5.2 Release, stopwords redone** - README *Stopwords* rewritten (sets are the server's and
       shared, `common_en`, the pick and its *none* default, the missing-pick failure and apply's exit
       1, the screen's address); *On every deploy* loses the 1.1 → 1.2 upgrade trap (with no pick no key names a set); *Uninstalling* says the sets, `common_en` included, stay and how to delete one; the

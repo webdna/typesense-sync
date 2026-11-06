@@ -44,6 +44,19 @@ class RulesTransferTest extends Unit
         $this->assertArrayNotHasKey('matchSynonyms', (new RulesTransfer())->read(Json::encode(self::GOOD))['rules'][0]);
     }
 
+    public function testStopwordsAreReadAndMayBeMissingOrNull(): void
+    {
+        // Insights BR-6: a 1.1 file has no key, null picks none, an object carries the set.
+        $set = ['stopwords' => ['set' => 'care_words', 'locale' => 'en', 'words' => ['and', 'the']]] + self::GOOD;
+        $none = ['stopwords' => null] + self::GOOD;
+        $transfer = new RulesTransfer();
+
+        $this->assertSame($set, $transfer->read(Json::encode($set)));
+        $this->assertSame($none, $transfer->read(Json::encode($none)));
+        $this->assertArrayHasKey('stopwords', $transfer->read(Json::encode($none)), 'null is kept apart from a missing key');
+        $this->assertArrayNotHasKey('stopwords', $transfer->read(Json::encode(self::GOOD)));
+    }
+
     /**
      * @dataProvider badFiles
      */
@@ -75,6 +88,11 @@ class RulesTransferTest extends Unit
             'enabled a string' => [Json::encode(['synonyms' => [['root' => null, 'words' => ['a', 'b'], 'enabled' => 'yes']]] + self::GOOD), 'Synonym group 1'],
             'a word not a string' => [Json::encode(['synonyms' => [['root' => null, 'words' => ['a', 2], 'enabled' => true]]] + self::GOOD), 'Synonym group 1'],
             'matchSynonyms a string' => [Json::encode(['rules' => [['matchSynonyms' => 'yes'] + $rule]] + self::GOOD), 'Rule 1 in the file is malformed'],
+            'stopwords a list of words' => [Json::encode(['stopwords' => ['the', 'and']] + self::GOOD), 'stopwords are malformed'],
+            'stopwords with no set' => [Json::encode(['stopwords' => ['set' => '', 'locale' => '', 'words' => ['the']]] + self::GOOD), 'stopwords are malformed'],
+            'stopwords with no locale' => [Json::encode(['stopwords' => ['set' => 'x', 'words' => ['the']]] + self::GOOD), 'stopwords are malformed'],
+            'stopwords words an object' => [Json::encode(['stopwords' => ['set' => 'x', 'locale' => '', 'words' => ['a' => 'the']]] + self::GOOD), 'stopwords are malformed'],
+            'a stopword not a string' => [Json::encode(['stopwords' => ['set' => 'x', 'locale' => '', 'words' => ['the', 2]]] + self::GOOD), 'stopwords are malformed'],
         ];
     }
 

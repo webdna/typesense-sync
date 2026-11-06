@@ -556,4 +556,16 @@ return [
     'Used by' => 'Used by',
     'Used by {collections}. It cannot be deleted until they pick another set.' => 'Used by {collections}. It cannot be deleted until they pick another set.',
     '{count} of {max} words.' => '{count} of {max} words.',
+
+    // Stopwords transfer (insights spec 1.1, task 1.10).
+    'Stopword set {name}, which {collection} uses, is not on the server, so the file says nothing about stopwords.' => 'Stopword set {name}, which {collection} uses, is not on the server, so the file says nothing about stopwords.',
+    'The file’s stopwords are malformed: they need a set name, a locale and a list of words.' => 'The file’s stopwords are malformed: they need a set name, a locale and a list of words.',
+    'Stopword set {name} in the file was refused: {error}' => 'Stopword set {name} in the file was refused: {error}',
+    'Nothing was exported: {reason}' => 'Nothing was exported: {reason}',
+    'This replaces every rule and synonym group on {collection}, and the stopword set it uses.' => 'This replaces every rule and synonym group on {collection}, and the stopword set it uses.',
+    'The file has no stopwords, so {collection} keeps the set it uses.' => 'The file has no stopwords, so {collection} keeps the set it uses.',
+    '{collection} now uses no stopword set.' => '{collection} now uses no stopword set.',
+    'Created stopword set {name} from the file; {collection} now uses it.' => 'Created stopword set {name} from the file; {collection} now uses it.',
+    '{collection} now uses stopword set {name}.' => '{collection} now uses stopword set {name}.',
+    'Stopword set {name} was already on this server and was left as it is: its words differ from the file’s. Edit it on the Stopwords screen if they should match; every site using this server shares it.' => 'Stopword set {name} was already on this server and was left as it is: its words differ from the file’s. Edit it on the Stopwords screen if they should match; every site using this server shares it.',
 ];

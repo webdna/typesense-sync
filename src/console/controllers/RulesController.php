@@ -14,8 +14,8 @@ use webdna\typesensesync\services\Rules;
 use yii\console\ExitCode;
 
 /**
- * Moves a collection's rules and synonyms between environments, adopts a set made by hand in
- * Typesense, and prunes rows kept for a collection no longer declared.
+ * Moves a collection's rules, synonyms and stopword pick between environments, adopts a set made
+ * by hand in Typesense, and prunes rows kept for a collection no longer declared.
  *
  * @since 1.1.0
  */
@@ -47,8 +47,8 @@ class RulesController extends Controller
     }
 
     /**
-     * Write one collection's rules and synonyms as JSON, with each entry named so another
-     * environment can find it.
+     * Write one collection's rules, synonyms and stopword set as JSON, with each entry named so
+     * another environment can find it.
      *
      * @param string $handle The collection handle.
      */
@@ -63,7 +63,14 @@ class RulesController extends Controller
             return ExitCode::USAGE;
         }
 
-        $export = self::plugin()->rulesTransfer->export($handle);
+        try {
+            $export = self::plugin()->rulesTransfer->export($handle);
+        } catch (SyncException $e) {
+            $this->stderr(Craft::t('typesense-sync', 'Nothing was exported: {reason}', ['reason' => $e->getMessage()]) . "\n", Console::FG_RED);
+
+            return ExitCode::UNSPECIFIED_ERROR;
+        }
+
         $json = Json::encode($export['data'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
         $this->printLeftOut($export['leftOut']);
 
@@ -95,7 +102,9 @@ class RulesController extends Controller
      * Replace a collection's rules and synonyms with an export's, then make them live.
      *
      * The file names its collection; that handle must be typed to confirm, or given with
-     * --confirm. Entries that cannot be found here are left out and listed.
+     * --confirm. Entries that cannot be found here are left out and listed. A file with stopwords
+     * sets the collection's stopword set, creating it when this server lacks it and never
+     * changing one it has.
      *
      * @param string $file The export file.
      */
@@ -125,7 +134,12 @@ class RulesController extends Controller
 
         $handle = $data['collection'];
 
-        if (!$this->checkDeclared($handle) || !$this->confirmByHandle($handle, Craft::t('typesense-sync', 'This replaces every rule and synonym group on {collection}.', ['collection' => $handle]))) {
+        // Insights BR-6: a file without stopwords leaves the pick alone, so only one with them says so.
+        $warning = array_key_exists('stopwords', $data)
+            ? Craft::t('typesense-sync', 'This replaces every rule and synonym group on {collection}, and the stopword set it uses.', ['collection' => $handle])
+            : Craft::t('typesense-sync', 'This replaces every rule and synonym group on {collection}.', ['collection' => $handle]);
+
+        if (!$this->checkDeclared($handle) || !$this->confirmByHandle($handle, $warning)) {
             return ExitCode::USAGE;
         }
 
@@ -135,6 +149,10 @@ class RulesController extends Controller
             $this->stderr(Craft::t('typesense-sync', 'Nothing was imported: {reason}', ['reason' => $e->getMessage()]) . "\n", Console::FG_RED);
 
             return ExitCode::USAGE;
+        } catch (SyncException $e) {
+            $this->stderr(Craft::t('typesense-sync', 'Nothing was imported: {reason}', ['reason' => $e->getMessage()]) . "\n", Console::FG_RED);
+
+            return ExitCode::UNSPECIFIED_ERROR;
         }
 
         $this->stdout(Craft::t('typesense-sync', 'Imported {rules, plural, =1{1 rule} other{# rules}} and {synonyms, plural, =1{1 synonym group} other{# synonym groups}} into {collection}.', [
@@ -142,6 +160,7 @@ class RulesController extends Controller
             'synonyms' => $result['synonyms'],
             'collection' => $handle,
         ]) . "\n", Console::FG_GREEN);
+        $this->printStopwords($handle, $result['stopwords']);
         $this->printLeftOut($result['leftOut']);
 
         // BR-4: the rows are saved whatever happens to the push.
@@ -277,6 +296,34 @@ class RulesController extends Controller
         ]) . "\n", Console::FG_GREEN);
 
         return ExitCode::OK;
+    }
+
+    /**
+     * What an import did to the collection's stopword pick (insights BR-6).
+     *
+     * @param array{set: ?string, created: bool, differs: bool}|null $stopwords From RulesTransfer::import().
+     */
+    private function printStopwords(string $handle, ?array $stopwords): void
+    {
+        if ($stopwords === null) {
+            $this->stdout(Craft::t('typesense-sync', 'The file has no stopwords, so {collection} keeps the set it uses.', ['collection' => $handle]) . "\n");
+
+            return;
+        }
+
+        if ($stopwords['set'] === null) {
+            $this->stdout(Craft::t('typesense-sync', '{collection} now uses no stopword set.', ['collection' => $handle]) . "\n", Console::FG_GREEN);
+
+            return;
+        }
+
+        $this->stdout(($stopwords['created']
+            ? Craft::t('typesense-sync', 'Created stopword set {name} from the file; {collection} now uses it.', ['name' => $stopwords['set'], 'collection' => $handle])
+            : Craft::t('typesense-sync', '{collection} now uses stopword set {name}.', ['name' => $stopwords['set'], 'collection' => $handle])) . "\n", Console::FG_GREEN);
+
+        if ($stopwords['differs']) {
+            $this->stderr(Craft::t('typesense-sync', 'Stopword set {name} was already on this server and was left as it is: its words differ from the file’s. Edit it on the Stopwords screen if they should match; every site using this server shares it.', ['name' => $stopwords['set']]) . "\n", Console::FG_YELLOW);
+        }
     }
 
     /**

@@ -16,6 +16,8 @@ use Throwable;
 use webdna\typesensesync\errors\SyncException;
 use webdna\typesensesync\helpers\Commerce;
 use webdna\typesensesync\models\Rule;
+use webdna\typesensesync\models\Stopword;
+use webdna\typesensesync\models\StopwordSet;
 use webdna\typesensesync\models\SynonymGroup;
 use webdna\typesensesync\records\RuleRecord;
 use webdna\typesensesync\records\SynonymRecord;
@@ -34,6 +36,10 @@ use yii\base\InvalidConfigException;
  *
  * Import replaces the collection's rows in one transaction: a file refused part-way changes
  * nothing. Like every row write, it does not push; the caller does (BR-4).
+ *
+ * Since 1.2.0 a file also carries the collection's stopword pick with its set (insights BR-6):
+ * `stopwords` is null for none, else `{set, locale, words}`. A set is the server's and shared, so
+ * import creates one only when the target server lacks it and never changes one it has.
  *
  * @since 1.1.0
  */
@@ -63,11 +69,14 @@ class RulesTransfer extends Component
     ];
 
     /**
-     * One collection's rules and synonyms, in order, with every element as a reference.
+     * One collection's rules and synonyms, in order, with every element as a reference, and its
+     * stopword pick with the set's words, alphabetical (insights BR-6).
      *
      * @return array{data: array<string, mixed>, leftOut: list<string>} `leftOut` names each element
-     * that no longer feeds the collection and so is not in the export.
+     * that no longer feeds the collection and so is not in the export, and a pick whose set is not
+     * on the server, which leaves the `stopwords` key out so an import keeps the pick it finds.
      * @throws InvalidConfigException when the collection is undeclared.
+     * @throws SyncException when the collection picks a set and the server cannot be asked for it.
      */
     public function export(string $collection): array
     {
@@ -115,22 +124,39 @@ class RulesTransfer extends Component
             'enabled' => $group->enabled,
         ], $rules->getSynonymGroups($collection));
 
-        return [
-            'data' => [
-                'version' => self::VERSION,
-                'collection' => $collection,
-                'rules' => $exported,
-                'synonyms' => $synonyms,
-            ],
-            'leftOut' => $leftOut,
+        $data = [
+            'version' => self::VERSION,
+            'collection' => $collection,
+            'rules' => $exported,
+            'synonyms' => $synonyms,
         ];
+        $pick = $this->stopwordsService()->getPick($collection);
+        $set = $pick !== null ? $this->stopwordsService()->getSet($pick) : null;
+
+        if ($pick === null) {
+            $data['stopwords'] = null;
+        } elseif ($set === null) {
+            $leftOut[] = Craft::t('typesense-sync', 'Stopword set {name}, which {collection} uses, is not on the server, so the file says nothing about stopwords.', [
+                'name' => $pick,
+                'collection' => $collection,
+            ]);
+        } else {
+            $words = $set->words;
+            // The server keeps no order, so the file's is alphabetical (BR-6).
+            sort($words, SORT_STRING);
+            $data['stopwords'] = ['set' => $set->name, 'locale' => $set->locale, 'words' => $words];
+        }
+
+        return ['data' => $data, 'leftOut' => $leftOut];
     }
 
     /**
      * Read an export file's contents, refusing anything that is not a whole version-1 export, so a
      * bad file is turned away before anything is changed (TN-11).
      *
-     * @return array{version: int, collection: string, rules: list<array<string, mixed>>, synonyms: list<array<string, mixed>>}
+     * `stopwords` is optional within version 1: a 1.1 file has none (insights BR-6).
+     *
+     * @return array{version: int, collection: string, rules: list<array<string, mixed>>, synonyms: list<array<string, mixed>>, stopwords?: array{set: string, locale: string, words: list<string>}|null}
      * @throws InvalidArgumentException naming what is wrong.
      */
     public function read(string $json): array
@@ -161,7 +187,11 @@ class RulesTransfer extends Component
             }
         }
 
-        /** @var array{version: int, collection: string, rules: list<array<string, mixed>>, synonyms: list<array<string, mixed>>} $data */
+        if (($data['stopwords'] ?? null) !== null && !self::isStopwords($data['stopwords'])) {
+            throw new InvalidArgumentException(Craft::t('typesense-sync', 'The file’s stopwords are malformed: they need a set name, a locale and a list of words.'));
+        }
+
+        /** @var array{version: int, collection: string, rules: list<array<string, mixed>>, synonyms: list<array<string, mixed>>, stopwords?: array{set: string, locale: string, words: list<string>}|null} $data */
         return $data;
     }
 
@@ -170,18 +200,30 @@ class RulesTransfer extends Component
      * file holds that would be refused in the CP (BR-6, BR-7, BR-10, BR-11) refuses the import and
      * changes nothing. Does not push.
      *
-     * @param array{version: int, collection: string, rules: list<array<string, mixed>>, synonyms: list<array<string, mixed>>} $data From read().
-     * @return array{rules: int, synonyms: int, leftOut: list<string>} The rows written, and what was left out.
-     * @throws InvalidArgumentException when a row is refused.
+     * The stopword pick changes only when the file has the key (insights BR-6): null picks none; a
+     * set the server lacks is created from the file, BR-2 applying, so a refused word refuses the
+     * import; a set the server has is picked and left as it is. The set is written last before the
+     * rows commit, so a refusal earlier creates nothing.
+     *
+     * @param array{version: int, collection: string, rules: list<array<string, mixed>>, synonyms: list<array<string, mixed>>, stopwords?: array{set: string, locale: string, words: list<string>}|null} $data From read().
+     * @return array{rules: int, synonyms: int, leftOut: list<string>, stopwords: array{set: ?string, created: bool, differs: bool}|null}
+     * The rows written, what was left out, and what became of the pick: null when the file has no
+     * `stopwords` and the pick was left alone; else the set now picked (null for none), whether it
+     * was created from the file, and whether an existing set's words differ from the file's.
+     * @throws InvalidArgumentException when a row or the stopword set is refused.
      * @throws InvalidConfigException when the collection is undeclared.
+     * @throws SyncException when the server cannot be asked for, or refuses, the file's set.
      */
     public function import(array $data): array
     {
         $collection = $data['collection'];
         $this->requireDeclared($collection);
         $rules = $this->rulesService();
+        $stopwords = $this->stopwordsService();
         $leftOut = [];
         $models = [];
+        // Read and judged before anything is written, so a refused set changes nothing (TS-9 step 5).
+        $pick = array_key_exists('stopwords', $data) ? $this->plannedPick($data['stopwords']) : null;
 
         // Resolve first: lookups only, so nothing below the transaction reads half-written rows.
         foreach ($data['rules'] as $row) {
@@ -248,6 +290,15 @@ class RulesTransfer extends Component
                 }
             }
 
+            if ($pick !== null) {
+                // The server is asked again here: a set made in the meantime is refused, not overwritten.
+                if ($pick['create'] !== null && !$stopwords->saveSet($pick['create'])) {
+                    throw new InvalidArgumentException(self::setRefused($pick['create']));
+                }
+
+                $stopwords->savePicks([$collection => $pick['set']]);
+            }
+
             $transaction->commit();
         } catch (Throwable $e) {
             $transaction->rollBack();
@@ -257,7 +308,85 @@ class RulesTransfer extends Component
 
         $written = count(array_filter($models, fn($model) => $model instanceof Rule));
 
-        return ['rules' => $written, 'synonyms' => count($models) - $written, 'leftOut' => $leftOut];
+        return [
+            'rules' => $written,
+            'synonyms' => count($models) - $written,
+            'leftOut' => $leftOut,
+            'stopwords' => $pick !== null ? ['set' => $pick['set'], 'created' => $pick['create'] !== null, 'differs' => $pick['differs']] : null,
+        ];
+    }
+
+    /**
+     * What the file's `stopwords` will do, decided before anything is written: the set to pick
+     * (null for none), the set to create when the server lacks it, already judged by BR-2, and
+     * whether a set the server has differs in words from the file's.
+     *
+     * @param array{set: string, locale: string, words: list<string>}|null $stopwords
+     * @return array{set: ?string, create: ?StopwordSet, differs: bool}
+     * @throws InvalidArgumentException when the set to create is refused.
+     * @throws SyncException when the server cannot be asked for the set.
+     */
+    private function plannedPick(?array $stopwords): array
+    {
+        if ($stopwords === null) {
+            return ['set' => null, 'create' => null, 'differs' => false];
+        }
+
+        $existing = $this->stopwordsService()->getSet($stopwords['set']);
+
+        if ($existing !== null) {
+            // A shared set is never overwritten; the file's words are only compared (BR-1, BR-6).
+            return [
+                'set' => $existing->name,
+                'create' => null,
+                'differs' => self::wordsAsKept($existing->words, $existing->locale) !== self::wordsAsKept($stopwords['words'], $existing->locale),
+            ];
+        }
+
+        $set = new StopwordSet([
+            'name' => $stopwords['set'],
+            'locale' => $stopwords['locale'],
+            'words' => StopwordSet::normaliseWords($stopwords['words'], $stopwords['locale']),
+        ]);
+        // The name was just found free; saveSet() asks the server again when it writes.
+        $set->nameTaken = static fn(): bool => false;
+
+        if (!$set->validate()) {
+            throw new InvalidArgumentException(self::setRefused($set));
+        }
+
+        $set->nameTaken = null;
+
+        return ['set' => $set->name, 'create' => $set, 'differs' => false];
+    }
+
+    /**
+     * Words as the server keeps them in that locale, as a sorted list, for comparing only: the
+     * server keeps no order and folds to ASCII with no locale or `en` (BR-1).
+     *
+     * @param string[] $words
+     * @return list<string>
+     */
+    private static function wordsAsKept(array $words, string $locale): array
+    {
+        $kept = StopwordSet::normaliseWords($words, $locale);
+
+        if (StopwordSet::foldsToAscii($locale)) {
+            $kept = array_map(Stopword::fold(...), $kept);
+        }
+
+        $kept = array_values(array_unique($kept));
+        sort($kept, SORT_STRING);
+
+        return $kept;
+    }
+
+    private static function setRefused(StopwordSet $set): string
+    {
+        return Craft::t('typesense-sync', 'Stopword set {name} in the file was refused: {error}', [
+            'name' => $set->name,
+            'error' => implode(' ', array_merge(...array_values($set->getErrors()))),
+        ]);
     }
 
     /**
@@ -680,6 +809,16 @@ class RulesTransfer extends Component
             && is_bool($group['enabled'] ?? null);
     }
 
+    private static function isStopwords(mixed $stopwords): bool
+    {
+        return is_array($stopwords)
+            && is_string($stopwords['set'] ?? null)
+            && $stopwords['set'] !== ''
+            && is_string($stopwords['locale'] ?? null)
+            && self::isList($stopwords['words'] ?? null)
+            && array_filter($stopwords['words'], fn($word) => !is_string($word)) === [];
+    }
+
     private static function isDate(mixed $value): bool
     {
         return is_string($value) && DateTime::createFromFormat(DATE_ATOM, $value) !== false;
@@ -698,5 +837,10 @@ class RulesTransfer extends Component
     private function rulesService(): Rules
     {
         return TypesenseSync::getInstance()->rules;
+    }
+
+    private function stopwordsService(): Stopwords
+    {
+        return TypesenseSync::getInstance()->stopwords;
     }
 }

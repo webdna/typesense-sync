@@ -237,6 +237,125 @@ class RulesConsoleTest extends Unit
         $this->assertStringContainsString('Rule “GARDEN” in the file was refused', $run['err']);
     }
 
+    // Insights TS-9 - the stopword pick travels with its set (BR-6) -----------------------------------
+
+    public function testAStopwordPickTravelsWithItsSetAndNeverOverwritesOne(): void
+    {
+        $stopwords = $this->plugin->stopwords;
+        $set = $this->prefix . 'words';
+        $this->assertTrue($stopwords->saveSet(new StopwordSet(['name' => $set, 'locale' => 'en', 'words' => ['the', 'and', 'of']])));
+        $stopwords->savePicks(['content' => $set]);
+
+        // Step 1: a pick exports its set, words alphabetical; no pick exports null.
+        $run = $this->command('rules/export', ['content', 'file' => $this->file]);
+        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
+        $data = Json::decode((string)file_get_contents($this->file));
+        $this->assertSame(['set' => $set, 'locale' => 'en', 'words' => ['and', 'of', 'the']], $data['stopwords']);
+
+        $stopwords->savePicks(['content' => null]);
+        $none = Json::decode($this->command('rules/export', ['content'])['out']);
+        $this->assertArrayHasKey('stopwords', $none);
+        $this->assertNull($none['stopwords'], 'no pick exports null');
+
+        // Step 2: the set is gone from the server; the import creates it from the file and picks it.
+        $stopwords->deleteSet($set);
+        $this->assertNull($this->plugin->stopwords->getSet($set));
+        $run = $this->command('rules/import', [$this->file, 'confirm' => 'content']);
+        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
+        $this->assertStringContainsString("Created stopword set $set from the file; content now uses it.", $run['out']);
+        $created = $stopwords->getSet($set);
+        $this->assertNotNull($created);
+        $this->assertSame('en', $created->locale);
+        $words = $created->words;
+        sort($words);
+        $this->assertSame(['and', 'of', 'the'], $words);
+        $this->assertSame($set, $stopwords->getPick('content'));
+
+        // Step 3: changed on the server since; the import picks it and leaves its words alone.
+        $this->assertTrue($stopwords->saveSet(new StopwordSet(['name' => $set, 'locale' => 'en', 'words' => ['the'], 'isNew' => false])));
+        $stopwords->savePicks(['content' => null]);
+        $run = $this->command('rules/import', [$this->file, 'confirm' => 'content']);
+        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
+        $this->assertStringContainsString("content now uses stopword set $set.", $run['out']);
+        $this->assertStringContainsString("Stopword set $set was already on this server and was left as it is: its words differ from the file’s.", $run['err']);
+        $this->assertSame(['the'], $stopwords->getSet($set)?->words, 'a shared set is never overwritten');
+        $this->assertSame($set, $stopwords->getPick('content'));
+
+        // The same words in another order, and folded as the server folds them, are not a difference.
+        $this->assertTrue($stopwords->saveSet(new StopwordSet(['name' => $set, 'locale' => 'en', 'words' => ['THE', 'of', 'and'], 'isNew' => false])));
+        $run = $this->command('rules/import', [$this->file, 'confirm' => 'content']);
+        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
+        $this->assertStringNotContainsString('left as it is', $run['err']);
+
+        // Step 4: a 1.1 file (no key) leaves the pick alone; a null one picks none.
+        unset($data['stopwords']);
+        file_put_contents($this->file, Json::encode($data));
+        $run = $this->command('rules/import', [$this->file, 'confirm' => 'content']);
+        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
+        $this->assertStringContainsString('The file has no stopwords, so content keeps the set it uses.', $run['out']);
+        $this->assertSame($set, $stopwords->getPick('content'), 'a 1.1 file imports unchanged (regression row 3)');
+
+        $data['stopwords'] = null;
+        file_put_contents($this->file, Json::encode($data));
+        $run = $this->command('rules/import', [$this->file, 'confirm' => 'content']);
+        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
+        $this->assertStringContainsString('content now uses no stopword set.', $run['out']);
+        $this->assertNull($stopwords->getPick('content'));
+        $this->assertNotNull($stopwords->getSet($set), 'picking none deletes no set');
+    }
+
+    public function testAFileWhoseSetWouldBeRefusedChangesNothing(): void
+    {
+        $a = $this->saveEntry('Garden Room');
+        $this->saveRule('garden', Rule::MATCH_EXACT, [$a->id]);
+        $data = $this->plugin->rulesTransfer->export('content')['data'];
+        $before = $this->rowIds();
+        $set = $this->prefix . 'care';
+
+        // TS-9 step 5: a missing set whose words BR-2 refuses refuses the whole import.
+        $refused = ['rules' => [], 'stopwords' => ['set' => $set, 'locale' => 'en', 'words' => ['the', 'care home']]] + $data;
+        file_put_contents($this->file, Json::encode($refused));
+        $run = $this->command('rules/import', [$this->file, 'confirm' => 'content']);
+        $this->assertSame(ExitCode::USAGE, $run['exit']);
+        $this->assertStringContainsString("Stopword set $set in the file was refused: “care home”: One word per entry.", $run['err']);
+        $this->assertNull($this->plugin->stopwords->getSet($set), 'nothing created');
+        $this->assertNull($this->plugin->stopwords->getPick('content'), 'pick unchanged');
+        $this->assertSame($before, $this->rowIds(), 'rows unchanged');
+
+        // A good set in a file whose rule is refused is not created either: the set is written last.
+        $rowRefused = ['stopwords' => ['set' => $set, 'locale' => 'en', 'words' => ['the']]] + $data;
+        $rowRefused['rules'][] = array_merge($data['rules'][0], ['query' => 'GARDEN']);
+        file_put_contents($this->file, Json::encode($rowRefused));
+        $run = $this->command('rules/import', [$this->file, 'confirm' => 'content']);
+        $this->assertSame(ExitCode::USAGE, $run['exit']);
+        $this->assertStringContainsString('Rule “GARDEN” in the file was refused', $run['err']);
+        $this->assertNull($this->plugin->stopwords->getSet($set), 'nothing created');
+        $this->assertNull($this->plugin->stopwords->getPick('content'));
+        $this->assertSame($before, $this->rowIds());
+    }
+
+    public function testAnExportWhosePickIsMissingSaysNothingAboutStopwords(): void
+    {
+        // TN-3's state: the picked set was deleted outside the plugin.
+        $set = $this->prefix . 'gone';
+        Db::insert(StopwordPickRecord::TABLE, ['collection' => 'content', 'stopwordSet' => $set]);
+
+        $run = $this->command('rules/export', ['content']);
+
+        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
+        $this->assertArrayNotHasKey('stopwords', Json::decode($run['out']), 'an import of it keeps the pick it finds');
+        $this->assertStringContainsString("Stopword set $set, which content uses, is not on the server", $run['err']);
+    }
+
+    public function testAdoptHasNoStopwordSetOption(): void
+    {
+        // TS-9 step 7: any set on the server is picked directly, so there is nothing to adopt.
+        $created = $this->plugin->createController('rules/adopt');
+        $this->assertIsArray($created);
+        $this->assertInstanceOf(Controller::class, $created[0]);
+        $this->assertNotContains('stopwordSet', $created[0]->options('adopt'));
+    }
+
     // TN-13 - concurrent writers ----------------------------------------------------------------------
 
     /**
