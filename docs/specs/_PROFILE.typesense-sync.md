@@ -181,6 +181,10 @@ docker compose run --rm php composer validate --strict --no-plugins
 - **`StopwordSet::$words` must be given a list** (Craft model typecasting, found 6 Nov 2026): a
   textarea string assigned to it becomes a list of ONE word, newlines and all, which validation
   then refuses as "One word per entry". Split it first with `StopwordSet::normaliseWords($text)`.
+- **Signing a key reads the database** (since 1.2.0, found 6 Nov 2026): the stopword pick comes
+  from `typesensesync_stopwordpicks`, so 1.2 code running before its migration, or a test after
+  `Install::safeDown()`, would throw on every page's key. `Search` reads a failed pick as none
+  (warning logged) so search keeps working; anything new a key reads from Craft must do the same.
 - **An embedded `stopwords: ''` is not "none"** (30.0, probed 6 Nov 2026): a scoped key embedding
   it, or a request sending `stopwords=`, fails every search with "Could not find the stopword set
   named ``." — unlike `preset`, where `''` means none and shuts the request out. So a key for a

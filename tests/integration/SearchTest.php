@@ -9,6 +9,7 @@ use Typesense\Client as TypesenseClient;
 use Typesense\Exceptions\TypesenseClientError;
 use webdna\typesensesync\formatters\BaseFormatter;
 use webdna\typesensesync\models\Settings;
+use webdna\typesensesync\models\StopwordSet;
 use webdna\typesensesync\records\StopwordPickRecord;
 use webdna\typesensesync\services\Presets;
 use webdna\typesensesync\tests\fixtures\formatters\DocumentFormatter;
@@ -134,6 +135,44 @@ class SearchTest extends Unit
 
         $this->plugin->search->setNow(null);
         $this->assertSame(['live'], $this->ids((string)$this->plugin->search->scopedKey('content'), []));
+    }
+
+    public function testStopwordsApplyThroughTheKeyOnlyWhenPickedAndARequestCannotSwitchThemOff(): void
+    {
+        // TS-1 step 1 (BR-1, BR-3): "garden shed" has no "the", so it matches "the garden" only
+        // when *the* is dropped; with every token required, nothing else could tell them apart.
+        // No pick, so no key names a set, and this one searches before any stopwords apply ran.
+        $this->plugin->sync->import('content', [
+            $this->document('garden', 'the garden room', $this->now - 3600, BaseFormatter::FAR_FUTURE),
+            $this->document('shed', 'garden shed', $this->now - 3600, BaseFormatter::FAR_FUTURE),
+            $this->document('theatre', 'the theatre', $this->now - 3600, BaseFormatter::FAR_FUTURE),
+        ]);
+        $query = ['q' => 'the garden', 'drop_tokens_threshold' => 0];
+        $this->assertArrayNotHasKey('stopwords', (array)$this->plugin->search->scopedKeyParams('content'));
+
+        // Step 2: *the* is searched; a request naming a set changes its own search alone.
+        $words = $this->prefix . 'words';
+        $set = new StopwordSet(['name' => $words, 'locale' => 'en', 'words' => ['the']]);
+        $this->assertTrue($this->plugin->stopwords->saveSet($set), implode(' ', $set->getFirstErrors()));
+        $key = (string)($this->plugin->search->searchConfig('content')['apiKey'] ?? '');
+        $this->assertSame(['garden'], $this->ids($key, $query));
+        $this->assertSame(['garden', 'shed'], $this->ids($key, $query + ['stopwords' => $words]));
+        $this->assertSame(['garden'], $this->ids($key, $query), 'a request named a set for later searches');
+
+        // Step 3: picked, a new key ignores *the*, so "the garden" is a search for "garden".
+        $this->plugin->stopwords->savePicks(['content' => $words]);
+        $key = (string)$this->plugin->search->scopedKey('content');
+        $this->assertSame(['garden', 'shed'], $this->ids($key, $query));
+
+        // Step 4: the request can neither remove the picked set nor swap it; the embedded value wins.
+        $this->assertSame(['garden', 'shed'], $this->ids($key, $query + ['stopwords' => '']));
+        $this->assertSame(['garden', 'shed'], $this->ids($key, $query + ['stopwords' => 'other']));
+
+        // Step 5: picked none, a new key searches *the* again.
+        $this->plugin->stopwords->savePicks(['content' => null]);
+        $key = (string)$this->plugin->search->scopedKey('content');
+        $this->assertSame(['garden'], $this->ids($key, $query));
+        $this->assertSame(['garden', 'theatre'], $this->ids($key, ['q' => 'the', 'drop_tokens_threshold' => 0]));
     }
 
     public function testAPresetGovernsThePageSearchAndOnlyAnExplicitParameterOverridesIt(): void

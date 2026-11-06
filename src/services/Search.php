@@ -149,8 +149,8 @@ class Search extends Component
      * `filter_by` ANDs the collection's publication window (unless its config turns it off), the
      * caller's filter and every filter added by EVENT_DEFINE_SCOPED_KEY, each in parentheses so an
      * `||` in one cannot widen another. `exclude_fields` is the collection's config plus the
-     * caller's and the handlers' additions. `stopwords` is reserved: neither caller nor handler can
-     * set it (BR-3). `preset` is the caller's `preset` (a handle the collection declares) or else the collection's
+     * caller's and the handlers' additions. `stopwords` is the collection's picked set, and absent
+     * when it picks none; it is reserved, so neither caller nor handler can set it (BR-3). `preset` is the caller's `preset` (a handle the collection declares) or else the collection's
      * `search.preset`, as its name on the server, and `''` when neither names one (BR-10). A
      * parameter the browser sends still overrides the preset's value for it, which is Typesense's
      * own precedence; a request's own `preset=` is ignored. `expires_at` is now + TTL.
@@ -163,7 +163,7 @@ class Search extends Component
     {
         $collection = $this->collection($handle);
 
-        if ($collection === null || $this->searchKey() === null || $this->liveName($collection) === null) {
+        if ($collection === null || $this->searchKey() === null) {
             return null;
         }
 
@@ -227,6 +227,23 @@ class Search extends Component
 
         if ($exclude !== []) {
             $embedded['exclude_fields'] = implode(',', $exclude);
+        }
+
+        // The collection's pick, read from Craft and never the server: a key is signed on every
+        // page view. Embedded, it beats a request's own `stopwords=`, so the browser can neither
+        // switch the set off nor swap it. With no pick nothing is embedded: 30.0 reads `''` as a
+        // set named `` and fails every search (probed 6 Nov 2026), so *none* cannot be locked in.
+        // A pick that cannot be read (the table not migrated yet, or dropped) is read as none, the
+        // state a site with no pick is in anyway, rather than leaving the page with no search.
+        try {
+            $stopwords = $this->plugin()->stopwords->getPick($handle);
+        } catch (Throwable $e) {
+            Craft::warning(sprintf('The stopword set picked for "%s" could not be read, so its key names none: %s', $handle, $e->getMessage()), TypesenseSync::HANDLE);
+            $stopwords = null;
+        }
+
+        if ($stopwords !== null) {
+            $embedded['stopwords'] = $stopwords;
         }
 
         // Never left out: an empty name stops a request's own `preset=` choosing one, which

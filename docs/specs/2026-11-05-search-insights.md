@@ -1108,13 +1108,38 @@ removed by 1.6-1.10. Build 1R in order: 1.6 storage, 1.7 the service, 1.8 the ke
       `common_en` back as shipped. Mutation-checked: an `ensureShipped()` that rewrites an existing
       `common_en` fails TS-11 step 2 (2 tests); an apply that does not fail on a missing pick fails
       TS-11 step 4. B5 #1 green on 8.2 + 8.4: 317 unit + 212 integration; #2 no output; #3 valid.
-- [ ] **1.8 The pick in every key** - `src/services/Search.php` (`scopedKeyParams()` embeds the pick's
+- [x] **1.8 The pick in every key** - `src/services/Search.php` (`scopedKeyParams()` embeds the pick's
       name only when one is picked, nothing for none (1.6's probe), read from Craft only; `stopwords` stays in `RESERVED_PARAMS`). Decide on its own
       merits whether 1.3's "a collection whose name resolves to nothing gets no key" still holds,
       now that no per-collection set is named, and note it
       Rules: BR-3 · Verify: B5 #1, TS-1, TN-2, regression rows 1 and 4 (a 1.1.0-state site with no
       pick searches before any apply). Mutation-check BR-3: dropping the embed for a pick, or
       embedding `''` for none, must fail TS-1
+      *As built (6 Nov 2026):* `scopedKeyParams()` embeds `stopwords` = `Stopwords::getPick($handle)`
+      (Craft's picks table, never the server: a key is signed on every page view) after the caller's
+      parameters, and nothing when it is null; `stopwords` stays reserved (TN-2's warning). **The
+      no-key rule holds, and was never 1.3's:** 1.1.0's private `collection()` already refused a
+      collection whose name resolves to nothing, so `scopedKey()` and `searchConfig()` returned null
+      for it then too; 1.3 had only added a second, redundant `liveName()` check to
+      `scopedKeyParams()`, now removed. On its merits: the key's filter and exclusions are signed for
+      one collection, and a page with no collection name has nothing to search, so a key would only
+      be a credential with no use. **Found (full run): a pick that cannot be read is read as none.**
+      Integration `RulesTest`'s uninstall test signs a key after `safeDown()` has dropped the tables,
+      and the pick read threw "table doesn't exist"; the same would happen to a site running 1.2 code
+      before its migration. `Search` catches the read, logs a warning and embeds nothing, the state
+      a site with no pick is in (BR-3 already accepts it), rather than leaving the page with no
+      search. `Stopwords::getPick()` itself still throws, for status and apply. Tests: unit
+      `SearchTest::testNeitherCallerNorHandlerCanSetStopwords` extended (no pick: absent for caller
+      `''` / another set and a handler's `params`; another collection's pick does not leak; a pick
+      `Shared Words` embedded as typed whatever the caller asks); integration `SearchTest` +1, TS-1
+      steps 1-5 rebuilt on a saved set and `savePicks()` (1.3's fixture: "the garden room", "the
+      theatre", "garden shed", `drop_tokens_threshold: 0`), step 1 asserting no key names a set
+      (regression row 4: no pick, no apply of stopwords, search works) and step 2 that a request
+      naming a set changes its own search alone. Regression row 1: the exact-shape unit test is
+      unchanged (no pick, no new key). **Mutation-checked (BR-3):** dropping the embed fails the unit
+      test and TS-1; embedding `''` for none fails TS-1 and every other integration search ("Could
+      not find the stopword set named ``") plus 2 unit tests. B5 #1 green on 8.2 + 8.4: 317 unit +
+      213 integration; #2 no output; #3 valid.
 - [ ] **1.9 The Stopwords screen** - `src/controllers/StopwordsController.php` rewritten as a section
       screen with no collection (index, edit, save, delete, save-picks; `manageRules` on every
       action), `src/templates/stopwords/_index.twig` (notice, Sets, Collections) and new

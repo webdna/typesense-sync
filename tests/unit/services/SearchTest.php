@@ -7,6 +7,7 @@ use Craft;
 use RuntimeException;
 use webdna\typesensesync\events\DefineScopedKeyEvent;
 use webdna\typesensesync\models\Settings;
+use webdna\typesensesync\records\StopwordPickRecord;
 use webdna\typesensesync\services\Client;
 use webdna\typesensesync\services\Search;
 use webdna\typesensesync\tests\fixtures\formatters\DocumentFormatter;
@@ -85,8 +86,24 @@ class SearchTest extends Unit
             $event->params['stopwords'] = 'other_stopwords';
         });
 
+        // No pick: nothing embedded, whatever is asked ('' would name a set called ``).
         $this->assertArrayNotHasKey('stopwords', (array)$this->search()->scopedKeyParams('content', ['stopwords' => '']));
         $this->assertArrayNotHasKey('stopwords', (array)$this->search()->scopedKeyParams('content', ['stopwords' => 'other_stopwords']));
+
+        // Another collection's pick is not this one's.
+        $this->pick('elsewhere', 'other_stopwords');
+        $this->assertArrayNotHasKey('stopwords', (array)$this->search()->scopedKeyParams('content'));
+
+        // A pick: its name, as typed, and the caller's and the handler's values change nothing.
+        $this->pick('content', 'Shared Words');
+        $this->assertSame('Shared Words', $this->search()->scopedKeyParams('content')['stopwords'] ?? null);
+        $this->assertSame('Shared Words', $this->search()->scopedKeyParams('content', ['stopwords' => ''])['stopwords'] ?? null);
+        $this->assertSame('Shared Words', $this->search()->scopedKeyParams('content', ['stopwords' => 'other_stopwords'])['stopwords'] ?? null);
+    }
+
+    private function pick(string $collection, string $set): void
+    {
+        Craft::$app->getDb()->createCommand()->insert(StopwordPickRecord::TABLE, ['collection' => $collection, 'stopwordSet' => $set])->execute();
     }
 
     public function testTheCallersFilterIsAndedInParenthesesSoItCannotWidenTheWindow(): void
