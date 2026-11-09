@@ -612,4 +612,6 @@ return [
     'Could not send the provider key to "{name}"' => 'Could not send the provider key to "{name}"',
     'Sent the provider key to {name}. Nothing was re-embedded.' => 'Sent the provider key to {name}. Nothing was re-embedded.',
     'Typesense said: {message}' => 'Typesense said: {message}',
+    'Searches by meaning: {model}, from {fields} (weight {weight}, threshold {threshold})' => 'Searches by meaning: {model}, from {fields} (weight {weight}, threshold {threshold})',
+    'Searches by meaning: {model}, from {fields} (weight {weight}, threshold {threshold}), key {key}' => 'Searches by meaning: {model}, from {fields} (weight {weight}, threshold {threshold}), key {key}',
 ];

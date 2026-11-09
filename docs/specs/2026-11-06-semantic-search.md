@@ -631,8 +631,22 @@ and 4 are independent and may run in either order.
       Mutations caught: no live check, blanket `prefix=false`, `vector_query` without `query_by`,
       `embedding` not excluded. Note: `Collections::apply()` does not push presets (the console's
       `apply` does through `Presets::apply()`), so a service-level test pushes them itself.
-- [ ] **5.1 Utility and status** - `src/utilities/Utility.php`, `src/templates/_utility.twig`, `CollectionsController::actionStatus`, translations
+- [x] **5.1 Utility and status** - `src/utilities/Utility.php`, `src/templates/_utility.twig`, `CollectionsController::actionStatus`, translations
       Rules: BR-15 - Verify: TS-1 step 5, B5 #1
+      *As built (9 Nov 2026):* the line is ONE builder, `SemanticConfig::describe()`, read from the
+      declaration, which both surfaces call: status prints it indented under the collection's
+      heading, the utility as `<p data-semantic="<handle>">` under the alias (the §7 test hook).
+      Weight and threshold are written by `Search::number()` (now public, `@internal`), so 0.3 is
+      "0.3"; the threshold is `getDistanceThreshold()` (the tuned default once 6.1 fills the
+      table), else "none". The key is appended as ", key $NAME" only when `apiKey` is a `$VAR`
+      reference (`keyReference()`): a literal key, already a BR-3 problem, is never shown, and
+      nothing resolved ever is (BR-4). The BR-6 reason needed nothing new: 2.2's
+      `recreateReasons` already reach status's `! <reason>` lines and the utility's Schema list.
+      Two translation keys (with and without the key). Tests: unit `SemanticConfigTest` +1 (line,
+      provider key by name with the value set in the environment, a literal never shown);
+      integration TS-1 step 5 in `RecreateTest` (status and the rendered utility after the
+      rebuild: the line once, posts shows nothing, the stub key's value nowhere). Mutations
+      caught: hook attribute renamed, status line not printed.
 - [ ] **6.1 St Monica replay and thresholds** - `Semantic::THRESHOLDS`, `composer test:semantic`, `tests/integration/SemanticRealModelTest.php`
       Rules: BR-12, BR-16 - Verify: TS-5, TS-2 (B5 #4)
 - [ ] **6.2 Release** - `README.md` (semantic section: models, memory, cost sentence, provider outage, insights note, BR-9 note if the fallback applies), `examples/config/semantic.php`, `CHANGELOG.md` 1.3.0, `docs/store-listing.md`; the craft5 browser pass of the utility line; Sam approves copy

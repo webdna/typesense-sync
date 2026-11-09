@@ -250,14 +250,23 @@ class CollectionsController extends Controller
 
     private function status(string $handle): bool
     {
+        $semantic = null;
+
         try {
-            $alias = self::settings()->getCollectionConfig($handle)?->getName() ?? $handle;
+            $config = self::settings()->getCollectionConfig($handle);
+            $alias = $config?->getName() ?? $handle;
+            $semantic = $config?->semantic?->describe();
         } catch (Throwable $e) {
             $alias = $e->getMessage();
         }
 
         $this->stdout("\n$handle ", Console::BOLD);
         $this->stdout("($alias)\n");
+
+        // Semantic BR-15; a rebuild it needs shows with the schema's reasons (BR-6).
+        if ($semantic !== null) {
+            $this->stdout("  $semantic\n");
+        }
 
         try {
             $diff = self::plugin()->collections->diff($handle);

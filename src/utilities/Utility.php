@@ -59,7 +59,9 @@ class Utility extends BaseUtility
      * each collection its rule and synonym sets' states (`sets`, BR-14) and the sets linked to it
      * that the plugin does not own (`alsoLinked`, BR-3), its declared presets' states (`presets`),
      * the presets under its name it does not declare (`unmanagedPresets`, BR-8) and its stopword
-     * pick (`pick`: none, set or missing, insights BR-5; null when it could not be read).
+     * pick (`pick`: none, set or missing, insights BR-5; null when it could not be read), and
+     * for a collection searching by meaning its one line (`semantic`, semantic BR-15; null
+     * otherwise).
      * `stopwords` says whether the shipped `common_en` is on the server (`shipped`, insights BR-4)
      * or why that could not be read (`error`). `orphans` counts the rows kept for collections no
      * longer declared (BR-21), in every state.
@@ -176,6 +178,8 @@ class Utility extends BaseUtility
             'alsoLinked' => [],
             'presets' => [],
             'unmanagedPresets' => [],
+            // Semantic BR-15: one line for a collection searching by meaning, null otherwise.
+            'semantic' => $config?->semantic?->describe(),
             'error' => null,
         ];
 

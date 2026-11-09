@@ -475,9 +475,12 @@ class Search extends Component
     }
 
     /**
-     * A number as a search parameter writes it: no exponent, no trailing zeros.
+     * A number as a search parameter writes it: no exponent, no trailing zeros. The status line
+     * (semantic BR-15) writes the weight and threshold the same way.
+     *
+     * @internal
      */
-    private static function number(float $value): string
+    public static function number(float $value): string
     {
         return rtrim(rtrim(number_format($value, 6, '.', ''), '0'), '.');
     }

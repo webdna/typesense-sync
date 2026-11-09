@@ -2,6 +2,7 @@
 
 namespace webdna\typesensesync\tests\integration;
 
+use Codeception\Stub;
 use Codeception\Test\Unit;
 use Craft;
 use craft\elements\Entry;
@@ -12,8 +13,10 @@ use craft\models\FieldLayout;
 use craft\models\FieldLayoutTab;
 use craft\models\Section;
 use craft\models\Section_SiteSettings;
+use craft\web\View;
 use RuntimeException;
 use Typesense\Client as TypesenseClient;
+use webdna\typesensesync\console\Controller;
 use webdna\typesensesync\errors\SyncException;
 use webdna\typesensesync\events\IndexDocumentEvent;
 use webdna\typesensesync\helpers\Secrets;
@@ -25,6 +28,7 @@ use webdna\typesensesync\tests\fixtures\formatters\DocumentFormatter;
 use webdna\typesensesync\tests\fixtures\formatters\JoiningFormatter;
 use webdna\typesensesync\tests\Support\TestCollections;
 use webdna\typesensesync\TypesenseSync;
+use webdna\typesensesync\utilities\Utility;
 use yii\base\Event;
 use yii\log\Logger;
 
@@ -135,6 +139,24 @@ class RecreateTest extends Unit
         $this->assertSame(5, $stored['popularity'] ?? null, 'the counter survives (TN-11)');
         $this->assertNotEmpty($stored['embedding'] ?? null, 'the document was embedded');
         $this->assertNotEmpty(json_decode($this->stub('GET', '/_stub/calls'), true)['calls'], 'through the provider');
+
+        // Step 5 (BR-15, BR-4): status and the utility show the line and the key's name, never
+        // its value; the word-only collection shows nothing new.
+        $line = 'Searches by meaning: openai/stub-model, from title (weight 0.3, threshold none), key $TYPESENSE_TEST_EMBED_KEY';
+        $key = (string)getenv('TYPESENSE_TEST_EMBED_KEY');
+        $this->assertNotSame('', $key);
+
+        $status = $this->statusOutput();
+        $this->assertSame(1, substr_count($status, $line), $status);
+        $this->assertSame(1, substr_count($status, 'Searches by meaning'), 'posts shows nothing new');
+        $this->assertStringNotContainsString($key, $status);
+
+        Craft::$app->getView()->setTemplateMode(View::TEMPLATE_MODE_CP);
+        $html = Utility::contentHtml();
+        $this->assertSame(1, preg_match('/<p data-semantic="people">([^<]*)<\/p>/', $html, $match), 'the test hook');
+        $this->assertSame($line, html_entity_decode($match[1], ENT_QUOTES));
+        $this->assertStringNotContainsString('data-semantic="posts"', $html);
+        $this->assertStringNotContainsString($key, $html);
 
         // Step 6: nothing left to do.
         $this->assertTrue($this->plugin->collections->diff('people')['upToDate']);
@@ -658,6 +680,29 @@ class RecreateTest extends Unit
             array_map(static fn($c) => (string)$c['name'], (array)$this->admin->collections->retrieve()),
             fn(string $name) => str_starts_with($name, $this->prefix . Semantic::TRIAL_NAME),
         ));
+    }
+
+    /**
+     * `collections/status`'s output, stdout and stderr together.
+     */
+    private function statusOutput(): string
+    {
+        $created = $this->plugin->createController('collections/status');
+        $this->assertIsArray($created);
+        [$controller, $action] = $created;
+        $this->assertInstanceOf(Controller::class, $controller);
+        $out = '';
+        $write = function(string $string) use (&$out): int {
+            $out .= $string;
+
+            return strlen($string);
+        };
+
+        /** @var Controller $stub */
+        $stub = Stub::construct($controller::class, [$controller->id, $this->plugin], ['stdout' => $write, 'stderr' => $write]);
+        $stub->runAction($action);
+
+        return $out;
     }
 
     /**

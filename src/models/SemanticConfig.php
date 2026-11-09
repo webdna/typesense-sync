@@ -5,6 +5,7 @@ namespace webdna\typesensesync\models;
 use Craft;
 use craft\base\Model;
 use craft\helpers\App;
+use webdna\typesensesync\services\Search;
 use webdna\typesensesync\services\Semantic;
 
 /**
@@ -349,6 +350,38 @@ class SemanticConfig extends Model
     public function lacksThreshold(): bool
     {
         return !$this->thresholdDeclared && $this->getDistanceThreshold() === null;
+    }
+
+    /**
+     * The line the utility and `collections/status` show for the collection (BR-15): the model,
+     * the `from` fields, the weight and the threshold that applies. A provider key is named by its
+     * `$VAR` reference only, and only when it is one: a literal (a BR-3 problem) is never shown,
+     * nor anything resolved (BR-4).
+     */
+    public function describe(): string
+    {
+        $threshold = $this->getDistanceThreshold();
+        $params = [
+            'model' => $this->model,
+            'fields' => implode(', ', $this->from),
+            'weight' => Search::number($this->weight),
+            'threshold' => $threshold === null ? Craft::t('typesense-sync', 'none') : Search::number($threshold),
+        ];
+        $key = $this->keyReference();
+
+        if ($key === null) {
+            return Craft::t('typesense-sync', 'Searches by meaning: {model}, from {fields} (weight {weight}, threshold {threshold})', $params);
+        }
+
+        return Craft::t('typesense-sync', 'Searches by meaning: {model}, from {fields} (weight {weight}, threshold {threshold}), key {key}', $params + ['key' => $key]);
+    }
+
+    /**
+     * The provider key's `$VAR` name, or null when there is none or it is not a reference.
+     */
+    public function keyReference(): ?string
+    {
+        return $this->apiKey !== null && preg_match(self::ENV_REFERENCE, $this->apiKey) === 1 ? $this->apiKey : null;
     }
 
     private static function isBuiltInModel(string $model): bool

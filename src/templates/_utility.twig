@@ -91,6 +91,9 @@
     <div class="pane" data-collection="{{ row.handle }}">
       <h2>{{ row.handle }}</h2>
       <p class="light"><code>{{ row.alias }}</code></p>
+      {% if row.semantic %}
+        <p data-semantic="{{ row.handle }}">{{ row.semantic }}</p>
+      {% endif %}
 
       {% if row.error %}
         <p class="error">{{ row.error }}</p>

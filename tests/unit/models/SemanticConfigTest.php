@@ -172,4 +172,33 @@ class SemanticConfigTest extends Unit
         $declared = SemanticConfig::fromConfig(['from' => ['title'], 'model' => 'ts/not-in-the-table', 'distanceThreshold' => 1]);
         $this->assertSame(1.0, $declared?->getDistanceThreshold());
     }
+
+    /**
+     * BR-15 (and BR-4): the status line names the model, the fields in order, the weight and the
+     * threshold that applies, and a provider key only by its `$VAR` reference, never resolved and
+     * never a literal.
+     */
+    public function testTheStatusLine(): void
+    {
+        $builtIn = SemanticConfig::fromConfig(['from' => ['title', 'summary'], 'model' => 'ts/not-in-the-table']);
+        $this->assertSame('Searches by meaning: ts/not-in-the-table, from title, summary (weight 0.3, threshold none)', $builtIn?->describe());
+
+        putenv('SEMANTIC_STATUS_KEY=sk-resolved-secret-1234');
+
+        try {
+            $provider = SemanticConfig::fromConfig([
+                'from' => ['body'], 'model' => 'openai/text-embedding-3-small', 'apiKey' => '$SEMANTIC_STATUS_KEY',
+                'weight' => 0.75, 'distanceThreshold' => 0.5,
+            ]);
+            $line = (string)$provider?->describe();
+            $this->assertSame('Searches by meaning: openai/text-embedding-3-small, from body (weight 0.75, threshold 0.5), key $SEMANTIC_STATUS_KEY', $line);
+            $this->assertStringNotContainsString('sk-resolved', $line);
+        } finally {
+            putenv('SEMANTIC_STATUS_KEY');
+        }
+
+        $literal = SemanticConfig::fromConfig(['from' => ['body'], 'model' => 'openai/x', 'apiKey' => 'sk-typed-in-1234']);
+        $this->assertNull($literal?->keyReference());
+        $this->assertStringNotContainsString('sk-typed-in', (string)$literal?->describe(), 'a literal key (a BR-3 problem) is never shown');
+    }
 }
