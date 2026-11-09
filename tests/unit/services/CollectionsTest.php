@@ -608,6 +608,126 @@ class CollectionsTest extends Unit
         $this->assertTrue($this->collections()->diff('content')['upToDate'], 'BR-7 handles rotation; BR-5 cannot see it');
     }
 
+    // Key rotation (semantic search BR-7) ----------------------------------------------------------
+
+    public function testARotationIsOnePatchDroppingAndReAddingTheWholeDeclaration(): void
+    {
+        $_SERVER['TS_UNIT_EMBED_KEY'] = 'sk-rotated-secret-5678';
+        $this->useSettings($this->settings(['semantic' => $this->providerSemantic()]));
+        $this->respondLive($this->liveFields() + ['embedding' => $this->retrievedEmbedding()]);
+        $this->respond($this->json(['fields' => []]));
+
+        $result = $this->collections()->rotateKey('content');
+
+        $this->assertSame(Collections::ACTION_ROTATE, $result['action'], $result['message']);
+        $this->assertSame(['GET /aliases/test_content', 'GET /collections/test_content_3', 'PATCH /collections/test_content_3'], $this->paths());
+        $this->assertSame(['fields' => [
+            ['name' => 'embedding', 'drop' => true],
+            ['name' => 'embedding', 'type' => 'float[]', 'embed' => ['from' => ['title'], 'model_config' => [
+                'model_name' => 'openai/text-embedding-3-small', 'api_key' => 'sk-rotated-secret-5678', 'url' => 'http://embedder:8000',
+            ]]],
+        ]], $this->sent(2), 'never the plain PATCH of the declaration: drop first, in the same request');
+        $this->assertSame('••••5678', $result['payload']['fields'][1]['embed']['model_config']['api_key'], 'the result masks the key');
+        $this->assertFalse($result['reindex']);
+    }
+
+    public function testARotationDryRunSendsNothing(): void
+    {
+        $_SERVER['TS_UNIT_EMBED_KEY'] = 'sk-rotated-secret-5678';
+        $this->useSettings($this->settings(['semantic' => $this->providerSemantic()]));
+        $this->respondLive($this->liveFields() + ['embedding' => $this->retrievedEmbedding()]);
+
+        $result = $this->collections()->rotateKey('content', true);
+
+        $this->assertSame(Collections::ACTION_ROTATE, $result['action']);
+        $this->assertStringStartsWith('Would send', $result['message']);
+        $this->assertSame(['GET /aliases/test_content', 'GET /collections/test_content_3'], $this->paths());
+        $this->assertStringNotContainsString('sk-rotated-secret-5678', (string)json_encode($result));
+    }
+
+    /**
+     * TS-4 step 6 by its parts: the swap reuses every vector, so any other difference refuses it.
+     */
+    public function testARotationIsRefusedWhenAnythingButTheKeyChanged(): void
+    {
+        $_SERVER['TS_UNIT_EMBED_KEY'] = 'stub-key';
+
+        foreach ([
+            'from' => ['from' => ['title', 'url']] + $this->providerSemantic(),
+            'model' => ['model' => 'openai/text-embedding-3-large'] + $this->providerSemantic(),
+            'url' => ['url' => 'https://api.openai.com'] + $this->providerSemantic(),
+            'queryPrefix' => ['queryPrefix' => 'query: '] + $this->providerSemantic(),
+        ] as $changed => $semantic) {
+            $this->useSettings($this->settings(['semantic' => $semantic]));
+            $this->respondLive($this->liveFields() + ['embedding' => $this->retrievedEmbedding()]);
+
+            $result = $this->collections()->rotateKey('content');
+
+            $this->assertSame(Collections::ACTION_BLOCKED, $result['action'], $changed);
+            $this->assertStringContainsString('Meaning settings changed: rebuild instead', $result['message'], $changed);
+            $this->assertStringContainsString("($changed)", $result['message'], 'names what changed');
+            $this->assertNotContains('PATCH /collections/test_content_3', $this->paths(), "$changed: nothing sent");
+        }
+
+        // No meaning field live yet is a rebuild too.
+        $this->useSettings($this->settings(['semantic' => $this->providerSemantic()]));
+        $this->respondLive($this->liveFields());
+        $result = $this->collections()->rotateKey('content');
+        $this->assertSame(Collections::ACTION_BLOCKED, $result['action']);
+        $this->assertStringContainsString('(meaning field added)', $result['message']);
+        $this->assertCount(2, $this->paths());
+    }
+
+    public function testARefusedKeyIsClassifiedAndScrubbedAndTheOldKeyIsKept(): void
+    {
+        $_SERVER['TS_UNIT_EMBED_KEY'] = 'sk-wrong-secret-9999';
+        $this->useSettings($this->settings(['semantic' => $this->providerSemantic()]));
+        $this->respondLive($this->liveFields() + ['embedding' => $this->retrievedEmbedding()]);
+        $this->respond(new Response(400, [], (string)json_encode(['message' => 'OpenAI API error: Incorrect API key provided: sk-wrong-secret-9999. You can find your API key at https://platform.openai.com/account/api-keys.'])));
+
+        try {
+            $this->collections()->rotateKey('content');
+            $this->fail('A refused key throws.');
+        } catch (SyncException $e) {
+            $chain = '';
+
+            for ($link = $e; $link !== null; $link = $link->getPrevious()) {
+                $chain .= $link->getMessage() . "\n";
+            }
+
+            $this->assertStringStartsWith('The provider refused the key. test_content_3 keeps its current key. Typesense said:', $e->getMessage());
+            $this->assertStringContainsString('••••9999', $e->getMessage());
+            $this->assertStringNotContainsString('sk-wrong-secret-9999', $chain);
+        }
+    }
+
+    public function testAnUnclassifiedRefusalIsPassedThrough(): void
+    {
+        $_SERVER['TS_UNIT_EMBED_KEY'] = 'stub-key';
+        $this->useSettings($this->settings(['semantic' => $this->providerSemantic()]));
+        $this->respondLive($this->liveFields() + ['embedding' => $this->retrievedEmbedding()]);
+        $this->respond(new Response(400, [], '{"message":"Something new."}'));
+
+        $this->expectException(SyncException::class);
+        $this->expectExceptionMessage('Typesense refused the new key: Something new. test_content_3 keeps its current key.');
+        $this->collections()->rotateKey('content');
+    }
+
+    public function testRotationSkipsACollectionWithoutAProviderKeyAndRefusesOneNotLive(): void
+    {
+        $this->useSettings($this->settings());
+        $this->assertSame(Collections::ACTION_SKIP, $this->collections()->rotateKey('content')['action']);
+
+        $this->useSettings($this->settings(['semantic' => ['from' => ['title'], 'model' => 'ts/all-MiniLM-L12-v2']]));
+        $this->assertSame(Collections::ACTION_SKIP, $this->collections()->rotateKey('content')['action']);
+        $this->assertSame([], $this->paths(), 'neither asks the server');
+
+        $_SERVER['TS_UNIT_EMBED_KEY'] = 'stub-key';
+        $this->useSettings($this->settings(['semantic' => $this->providerSemantic()]));
+        $this->respond($this->notFound());
+        $this->assertSame(Collections::ACTION_BLOCKED, $this->collections()->rotateKey('content')['action']);
+    }
+
     public function testAddingMeaningToALiveCollectionNeedsARecreateAndIsNeverAltered(): void
     {
         $this->useSettings($this->settings(['semantic' => ['from' => ['title'], 'model' => 'ts/all-MiniLM-L12-v2']]));

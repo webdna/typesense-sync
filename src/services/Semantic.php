@@ -267,6 +267,26 @@ class Semantic extends Component
     }
 
     /**
+     * The whole message for a refused key rotation (BR-7), classified like a trial's (BR-8): the
+     * sentence, that the live key was kept, and what Typesense said. The text must already be
+     * scrubbed (BR-4).
+     *
+     * @param Refusal|null $kind
+     */
+    public static function describeRotation(string $name, ?string $kind, string $scrubbed): string
+    {
+        $kept = Craft::t('typesense-sync', '{name} keeps its current key.', ['name' => $name]);
+
+        if ($kind === null) {
+            return Craft::t('typesense-sync', 'Typesense refused the new key: {message}.', ['message' => rtrim($scrubbed, '. ')]) . ' ' . $kept;
+        }
+
+        $message = self::sentence($kind) . '. ' . $kept;
+
+        return $scrubbed === '' ? $message : $message . ' ' . Craft::t('typesense-sync', 'Typesense said: {message}', ['message' => $scrubbed]);
+    }
+
+    /**
      * A failed import line as one message: its error and, when the embedding failed, the
      * provider's answer (which may quote the key and the input: scrub it).
      *

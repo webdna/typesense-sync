@@ -599,5 +599,16 @@ return [
     'Typesense stopped answering while loading the model; it may have run out of memory' => 'Typesense stopped answering while loading the model; it may have run out of memory',
     'Typesense refused the meaning field: {message}. Nothing was built for "{collection}".' => 'Typesense refused the meaning field: {message}. Nothing was built for "{collection}".',
     '{sentence}. Nothing was built for "{collection}".' => '{sentence}. Nothing was built for "{collection}".',
+
+    // Semantic search: key rotation (BR-7)
+    '{name} keeps its current key.' => '{name} keeps its current key.',
+    'Typesense refused the new key: {message}.' => 'Typesense refused the new key: {message}.',
+    '"{collection}" does not declare `semantic`, so it has no provider key.' => '"{collection}" does not declare `semantic`, so it has no provider key.',
+    '"{collection}" uses a built-in model, which takes no provider key.' => '"{collection}" uses a built-in model, which takes no provider key.',
+    'Nothing is live for "{collection}": `collections/apply` creates it with the declared key.' => 'Nothing is live for "{collection}": `collections/apply` creates it with the declared key.',
+    '{name}: Meaning settings changed: rebuild instead ({reason}). Nothing was sent.' => '{name}: Meaning settings changed: rebuild instead ({reason}). Nothing was sent.',
+    'Would send the provider key to {name}. Nothing is re-embedded.' => 'Would send the provider key to {name}. Nothing is re-embedded.',
+    'Could not send the provider key to "{name}"' => 'Could not send the provider key to "{name}"',
+    'Sent the provider key to {name}. Nothing was re-embedded.' => 'Sent the provider key to {name}. Nothing was re-embedded.',
     'Typesense said: {message}' => 'Typesense said: {message}',
 ];

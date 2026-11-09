@@ -10,6 +10,7 @@ use DateTime;
 use Throwable;
 use Typesense\Client as TypesenseClient;
 use Typesense\Exceptions\ObjectNotFound;
+use Typesense\Exceptions\TypesenseClientError;
 use webdna\typesensesync\errors\SyncException;
 use webdna\typesensesync\formatters\SchemaContext;
 use webdna\typesensesync\helpers\Secrets;
@@ -67,6 +68,11 @@ class Collections extends Component
      * The live name is taken by a collection that is not an alias, so no alias can be made.
      */
     public const ACTION_BLOCKED = 'blocked';
+
+    /**
+     * The meaning field's provider key was swapped in place (semantic search BR-7).
+     */
+    public const ACTION_ROTATE = 'rotate-key';
 
     /**
      * Types Typesense makes sortable when a declaration does not say (checked against 30.0,
@@ -475,6 +481,90 @@ class Collections extends Component
         ];
 
         return $this->result(self::ACTION_ALTER, $name, $payload, $reindex, implode(' ', array_filter($messages)));
+    }
+
+    /**
+     * Send the declared provider key to the live meaning field (semantic search BR-7), in ONE
+     * PATCH holding `{"name":"embedding","drop":true}` and then the field's whole declaration.
+     * The server checks the key with one provider call, refuses a wrong one leaving the old field
+     * and key in place, and reuses every stored vector.
+     *
+     * Never the plain PATCH of the declaration with a new `api_key`, which Typesense documents for
+     * this: on 30.0 it is accepted unchecked and breaks every search needing the embedder until
+     * a restart, after which the old key is back (profile, "Embedding fields").
+     *
+     * Because the swap reuses the vectors whatever the declaration says, it runs only when the
+     * live field compares equal to the declared one (BR-5); otherwise it is blocked with
+     * "Meaning settings changed: rebuild instead", and nothing is sent. Needs no trial (BR-8).
+     *
+     * @return array{action: string, collection: ?string, payload: ?array<string, mixed>, message: string, reindex: bool}
+     * @throws SyncException when the server cannot be asked, or refuses the key (BR-8's sentence, scrubbed).
+     * @throws InvalidConfigException
+     */
+    public function rotateKey(string $collection, bool $dryRun = false): array
+    {
+        $semantic = $this->config($collection)->semantic;
+
+        if ($semantic === null) {
+            return $this->result(self::ACTION_SKIP, null, null, false, Craft::t('typesense-sync', '"{collection}" does not declare `semantic`, so it has no provider key.', [
+                'collection' => $collection,
+            ]));
+        }
+
+        if (!$semantic->isProvider()) {
+            return $this->result(self::ACTION_SKIP, null, null, false, Craft::t('typesense-sync', '"{collection}" uses a built-in model, which takes no provider key.', [
+                'collection' => $collection,
+            ]));
+        }
+
+        $live = $this->getLiveSchema($collection);
+
+        if ($live === null) {
+            return $this->result(self::ACTION_BLOCKED, null, null, false, Craft::t('typesense-sync', 'Nothing is live for "{collection}": `collections/apply` creates it with the declared key.', [
+                'collection' => $collection,
+            ]));
+        }
+
+        $name = (string)$live['name'];
+        $declared = $semantic->fieldDefinition();
+        $current = null;
+
+        foreach ((array)($live['fields'] ?? []) as $field) {
+            if (is_array($field) && ($field['name'] ?? null) === SemanticConfig::FIELD) {
+                $current = self::normalise($field);
+                break;
+            }
+        }
+
+        $reason = self::meaningReason(self::normalise($declared), $current);
+
+        if ($reason !== null) {
+            return $this->result(self::ACTION_BLOCKED, $name, null, false, Craft::t('typesense-sync', '{name}: Meaning settings changed: rebuild instead ({reason}). Nothing was sent.', [
+                'name' => $name,
+                'reason' => $reason,
+            ]));
+        }
+
+        $payload = ['fields' => [['name' => SemanticConfig::FIELD, 'drop' => true], $declared]];
+
+        if ($dryRun) {
+            return $this->result(self::ACTION_ROTATE, $name, $payload, false, Craft::t('typesense-sync', 'Would send the provider key to {name}. Nothing is re-embedded.', ['name' => $name]));
+        }
+
+        try {
+            $this->client()->collections[$name]->update($payload);
+        } catch (TypesenseClientError $e) {
+            // The server answered: the key or the provider was refused, and nothing changed.
+            $keys = Secrets::keys($this->settings());
+            $message = Semantic::describeRotation($name, Semantic::classify($e->getMessage()), Secrets::scrubWith($e->getMessage(), $keys));
+            Craft::error($message, TypesenseSync::HANDLE);
+
+            throw new SyncException($message, 0, Secrets::causeWith($e, $keys));
+        } catch (Throwable $e) {
+            throw $this->failure(Craft::t('typesense-sync', 'Could not send the provider key to "{name}"', ['name' => $name]), $e);
+        }
+
+        return $this->result(self::ACTION_ROTATE, $name, $payload, false, Craft::t('typesense-sync', 'Sent the provider key to {name}. Nothing was re-embedded.', ['name' => $name]));
     }
 
     /**

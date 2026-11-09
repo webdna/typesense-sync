@@ -577,8 +577,30 @@ and 4 are independent and may run in either order.
       → (a) errors at the 2 s timeout; `deleteQuietly()` on the main client → (b) finds `people_2`
       left behind. TS-1 steps 4-5 are 4.1 and 5.1. composer check green on 8.2 + 8.4 (unit 391,
       integration 240), Commerce 7, leak grep empty, composer.json valid.
-- [ ] **3.3 Key rotation** - `src/console/controllers/CollectionsController.php` (`--semantic-key`), the single drop-and-add PATCH in `src/services/Collections.php`
+- [x] **3.3 Key rotation** - `src/console/controllers/CollectionsController.php` (`--semantic-key`), the single drop-and-add PATCH in `src/services/Collections.php`
       Rules: BR-7 - Verify: TS-4 steps 4-6
+      *As built (9 Nov 2026):* `Collections::rotateKey($handle, $dryRun)`, action `ACTION_ROTATE`
+      (`rotate-key`). No `semantic` or a built-in model → skip, nothing asked; nothing live →
+      blocked ("`collections/apply` creates it"); the live `embedding` field compared with the
+      declaration through `normalise()` + `meaningReason()` (BR-5's one comparison), any reason →
+      blocked, "<name>: Meaning settings changed: rebuild instead (<reason>). Nothing was sent.";
+      otherwise ONE PATCH `{fields: [{name: embedding, drop: true}, fieldDefinition()]}`, the result
+      payload masked. A `TypesenseClientError` is classified by `Semantic::classify()` and worded by
+      `Semantic::describeRotation()` ("<sentence>. <name> keeps its current key. Typesense said:
+      <scrubbed>", or "Typesense refused the new key: …"), cause dropped when it holds a key; any
+      other failure goes through `failure()` (no answer means the outcome is unknown, so it is not
+      STOPPED's sentence). `apply --semantic-key` runs the rotation alone, for every handle or
+      `--collection`'s (no stopwords, sets, presets or analytics); blocked exits 1; `--dry-run`
+      prints the masked PATCH. **Step 4's "one validation call" is not a fixed number on 30.0**: the
+      server checks the key by embedding its own text, `"typesense"`, 0 to 2 times (profile, "Provider calls on
+      30.0 are not a fixed count"), so the test asserts every call is that text with the new
+      key and no document's text is sent; the write and the searches use texts never embedded
+      before. Tests: unit `CollectionsTest` +6 (the PATCH body, dry run, refused for `from` / model /
+      url / queryPrefix / field absent with nothing sent, a refused key classified and scrubbed, an
+      unclassified refusal, skips); integration `RecreateTest` +1 (TS-4 steps 4-6 on 30.0 + stub,
+      green twice in a row without a restart) and `ConsoleTest` +1 (the option does only the
+      rotation; blocked exits 1). Mutation caught: the plain PATCH of the declaration → the next
+      meaning search fails "Text embedder was not found.", P1's bug.
 - [ ] **4.1 The blend in the key** - `src/services/Search.php` (`scopedKeyParams`, `RESERVED_PARAMS`)
       Rules: BR-9, BR-10, BR-11, BR-12 - Verify: TS-1 step 4, TS-4 step 2, TN-8, TN-13, TN-14, regression rows 3-4
 - [ ] **5.1 Utility and status** - `src/utilities/Utility.php`, `src/templates/_utility.twig`, `CollectionsController::actionStatus`, translations

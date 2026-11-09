@@ -496,6 +496,27 @@ class ConsoleTest extends Unit
         $this->assertStringContainsString("$name: not pushed: the config has a problem", $this->command('collections/status')['out']);
     }
 
+    /**
+     * Semantic BR-7: `apply --semantic-key` does only the rotation: nothing is created for a
+     * collection without a provider key, and a meaning field that is not live exits 1.
+     */
+    public function testApplySemanticKeyOnlyRotates(): void
+    {
+        $run = $this->command('collections/apply', ['semanticKey' => true]);
+        $this->assertSame(ExitCode::OK, $run['exit'], $run['err']);
+        $this->assertStringContainsString('has no provider key', $run['out']);
+        $this->assertNull($this->plugin->collections->getActiveCollectionName('content'), 'no create, no other part of apply');
+
+        $this->assertSame(ExitCode::OK, $this->command('collections/apply')['exit']);
+        $this->useSettings($this->settings(values: ['collections' => ['content' => ['semantic' => [
+            'from' => ['title'], 'model' => 'openai/stub-model', 'apiKey' => '$TYPESENSE_TEST_EMBED_KEY', 'url' => '$TYPESENSE_TEST_EMBEDDER_URL',
+        ]]]]));
+
+        $run = $this->command('collections/apply', ['collection' => 'content', 'semanticKey' => true]);
+        $this->assertSame(ExitCode::UNSPECIFIED_ERROR, $run['exit']);
+        $this->assertStringContainsString('Meaning settings changed: rebuild instead (meaning field added)', $run['err']);
+    }
+
     public function testApplyRefusesAConfigProblemAndAnUndeclaredCollection(): void
     {
         $this->assertSame(ExitCode::USAGE, $this->command('collections/apply', ['collection' => 'nowhere'])['exit']);

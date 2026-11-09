@@ -174,6 +174,108 @@ class RecreateTest extends Unit
     }
 
     /**
+     * TS-4 steps 4-6 (BR-7): a rotated key is one drop-and-add PATCH the server checks with one
+     * call and no re-embedding, and the next write and the next meaning search use it; a refused
+     * key keeps the old one and search working; a changed `from` refuses the rotation unsent.
+     */
+    public function testARotatedKeyIsSwappedInPlaceAndARefusedOneChangesNothing(): void
+    {
+        $this->indexedEntry('people', 'Ada');
+        $this->indexedEntry('people', 'Grace');
+        $this->useSettings($this->settings(['semantic' => self::STUB_SEMANTIC]));
+        $this->plugin->collections->recreate('people');
+        $version = $this->aliasTarget('people');
+        $rotated = ['apiKey' => '$TYPESENSE_TEST_EMBED_KEY_ROTATED'] + self::STUB_SEMANTIC;
+        $newKey = (string)getenv('TYPESENSE_TEST_EMBED_KEY_ROTATED');
+
+        // Step 4.
+        $this->useSettings($this->settings(['semantic' => $rotated]));
+        $this->assertTrue($this->plugin->collections->diff('people')['upToDate'], 'a rotation is not a schema change');
+        $this->stub('DELETE', '/_stub/calls');
+
+        $result = $this->plugin->collections->rotateKey('people');
+
+        $this->assertSame(Collections::ACTION_ROTATE, $result['action'], $result['message']);
+        // The server checks the key by embedding its own text, "typesense", and no stored
+        // document's: no re-embedding. How many checks varies on 30.0 (0 to 2 seen, 9 Nov 2026;
+        // profile, "Provider calls on 30.0 are not a fixed count"), so the texts are what is asserted.
+        $calls = $this->stubCalls();
+        $this->assertSame(
+            array_fill(0, count($calls), [$newKey, 1, 'typesense']),
+            array_map(static fn(array $c) => [$c['key'], $c['n'], $c['first']], $calls),
+            'only the server\'s own check, with the new key: ' . json_encode($calls),
+        );
+        $this->assertSame([$version], $this->physical('people'), 'the same version, nothing rebuilt');
+        $this->assertSame(2, $this->search('people')['found']);
+
+        // Texts this server has never embedded: a repeated one may reach the provider not at all.
+        $written = 'Hopper ' . bin2hex(random_bytes(4));
+        $this->stub('DELETE', '/_stub/calls');
+        $this->indexedEntry('people', $written);
+        $this->assertGreaterThan(0, $this->meaningSearch('compiler ' . bin2hex(random_bytes(4)))['found'], 'a meaning search answers (no "Text embedder was not found.")');
+        $this->assertCount(2, $this->stubCalls(), 'one write, one search');
+        $keys = array_unique(array_column($this->stubCalls(), 'key'));
+        $this->assertSame([$newKey], array_values($keys), 'the next write and the next search reach the provider with the new key');
+
+        // Step 5.
+        $wrong = 'sk-wrong-rotation-' . bin2hex(random_bytes(4));
+        $_SERVER['TS_IT_ROTATION_KEY'] = $wrong;
+        $this->useSettings($this->settings(['semantic' => ['apiKey' => '$TS_IT_ROTATION_KEY'] + self::STUB_SEMANTIC]));
+
+        try {
+            $this->plugin->collections->rotateKey('people');
+            $this->fail('a refused key was accepted');
+        } catch (SyncException $e) {
+            $chain = '';
+
+            for ($link = $e; $link !== null; $link = $link->getPrevious()) {
+                $chain .= $link->getMessage() . "\n";
+            }
+
+            $this->assertStringStartsWith('The provider refused the key.', $e->getMessage());
+            $this->assertStringContainsString(Secrets::mask($wrong), $e->getMessage());
+            $this->assertStringNotContainsString($wrong, $chain);
+        } finally {
+            unset($_SERVER['TS_IT_ROTATION_KEY']);
+        }
+
+        $this->stub('DELETE', '/_stub/calls');
+        $this->assertGreaterThan(0, $this->meaningSearch('lovelace ' . bin2hex(random_bytes(4)))['found'], 'search works');
+        $this->assertCount(1, $this->stubCalls());
+        $this->assertSame([$newKey], array_values(array_unique(array_column($this->stubCalls(), 'key'))), 'the live field still uses the old key');
+
+        // Step 6.
+        $this->useSettings($this->settings(['semantic' => ['from' => ['title', 'keywords']] + $rotated]));
+        $this->stub('DELETE', '/_stub/calls');
+
+        $result = $this->plugin->collections->rotateKey('people');
+
+        $this->assertSame(Collections::ACTION_BLOCKED, $result['action']);
+        $this->assertStringContainsString('Meaning settings changed: rebuild instead', $result['message']);
+        $this->assertSame([], $this->stubCalls(), 'nothing sent');
+        $this->assertSame(['title'], $this->embeddingField(substr($version, strlen($this->prefix)))['embed']['from'], 'the live field is unchanged');
+    }
+
+    /**
+     * A search through the meaning field, as a blended key will send it.
+     *
+     * @return array<string, mixed>
+     */
+    private function meaningSearch(string $q): array
+    {
+        // A remote embedder refuses prefix search (BR-9).
+        return $this->search('people', ['q' => $q, 'query_by' => 'title,embedding', 'prefix' => 'false']);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function stubCalls(): array
+    {
+        return json_decode($this->stub('GET', '/_stub/calls'), true)['calls'];
+    }
+
+    /**
      * TN-7: a slow embedder is waited for past the request timeout, in batches of at most the
      * batch size.
      */

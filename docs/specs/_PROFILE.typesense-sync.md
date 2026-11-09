@@ -265,6 +265,15 @@ an OpenAI-compatible stub that logged every call, built-in route on `ts/all-Mini
   validated by the server (one provider call), every stored vector reused (one call for 2,000 docs),
   and the new key survives a restart. It reuses vectors whatever the model, so it is a rotation only
   when everything but the key is unchanged.
+- **Provider calls on 30.0 are not a fixed count** (semantic search 3.3, 9 Nov 2026, observed on
+  the stub, cause not traced). On a server that had not restarted, a write and a search of texts an
+  earlier run had embedded ("Hopper", in a new collection) made **no** provider call, which looks
+  like a server-wide cache of remote embeddings by text. The server checks a field's key by
+  embedding its own text, `"typesense"`, and the same drop-and-add made 1 call after a restart, 0 on
+  the next run, and 2 on later runs. **A test counting provider calls uses texts the server has
+  never embedded** (random words), and asserts *which* texts were sent rather than how many checks
+  there were. The same applies to the mutated plain PATCH: once
+  it has broken the embedder ("Text embedder was not found."), restart the test container.
 - **A scoped key embedding only `vector_query` fails every search whose request names its own
   `query_by` without the embedding field** ("Vector query could not find any embedded fields.") (P1 c).
   So the key must embed `query_by` with the embedding field in it. With it embedded, the key's

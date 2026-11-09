@@ -36,6 +36,12 @@ class CollectionsController extends Controller
     public bool $dryRun = false;
 
     /**
+     * @var bool Send a rotated provider key to the live meaning field, and do nothing else.
+     * Refused when anything but the key has changed: rebuild instead.
+     */
+    public bool $semanticKey = false;
+
+    /**
      * @var array<string, array{state: string, set: ?string, message: ?string}> Each collection's
      * stopword pick, read once for status.
      */
@@ -44,7 +50,7 @@ class CollectionsController extends Controller
     public function options($actionID): array
     {
         return array_merge(parent::options($actionID), match ($actionID) {
-            'apply' => ['collection', 'dryRun'],
+            'apply' => ['collection', 'dryRun', 'semanticKey'],
             'recreate' => ['collection', 'confirm'],
             default => ['collection'],
         });
@@ -92,6 +98,9 @@ class CollectionsController extends Controller
      * every deploy, after `craft up`.
      *
      * Never reindexes; says when one is needed. --dry-run prints what would be sent.
+     *
+     * --semantic-key does only one thing: sends each meaning field's rotated provider key to the
+     * live collection, re-embedding nothing (with --collection, that collection's alone).
      */
     public function actionApply(): int
     {
@@ -108,6 +117,17 @@ class CollectionsController extends Controller
 
         if (!$this->checkServer()) {
             return ExitCode::UNSPECIFIED_ERROR;
+        }
+
+        // Semantic BR-7: a key rotation is not a schema change, so nothing else runs with it.
+        if ($this->semanticKey) {
+            $ok = true;
+
+            foreach ($handles as $handle) {
+                $ok = $this->rotateKey($handle) && $ok;
+            }
+
+            return self::exit($ok);
         }
 
         // Insights BR-4, BR-5: first, so a missing common_en pick heals itself before anything
@@ -428,6 +448,38 @@ class CollectionsController extends Controller
         $setsOk = $this->applySets($handle, $result['action']);
 
         return $this->applyPresets($handle, $result['action']) && $setsOk;
+    }
+
+    /**
+     * Send one collection's rotated provider key (semantic BR-7). A collection without a provider
+     * key is skipped quietly; a changed meaning field or a refused key fails the run.
+     */
+    private function rotateKey(string $handle): bool
+    {
+        $this->stdout("$handle: ", Console::BOLD);
+
+        try {
+            $result = self::plugin()->collections->rotateKey($handle, $this->dryRun);
+        } catch (Throwable $e) {
+            $this->stderr($e->getMessage() . "\n", Console::FG_RED);
+
+            return false;
+        }
+
+        if ($result['action'] === Collections::ACTION_BLOCKED) {
+            $this->stderr($result['message'] . "\n", Console::FG_RED);
+
+            return false;
+        }
+
+        $this->stdout($result['message'] . "\n", $result['action'] === Collections::ACTION_SKIP ? Console::FG_GREY : Console::FG_GREEN);
+
+        if ($this->dryRun && $result['payload'] !== null) {
+            // Masked in the result; scrubbed again since this lands in deploy logs (BR-4).
+            $this->stdout(Secrets::scrub(Json::encode($result['payload'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), TypesenseSync::getInstance()->targets->getSettings()) . "\n", Console::FG_GREY);
+        }
+
+        return true;
     }
 
     /**
