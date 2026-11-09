@@ -281,6 +281,17 @@ an OpenAI-compatible stub that logged every call, built-in route on `ts/all-Mini
   beat the request's, in a single search and in each search of a multi-search; a request's
   `include_fields=embedding` cannot bring the vector back. A key that does not embed `vector_query`
   lets the request set its own alpha.
+- **A meaning key depends on the LIVE schema, not the declaration** (semantic search 4.1, 9 Nov
+  2026). Declared but not yet rebuilt, the collection has no `embedding`, and a key blending on it
+  fails every search, so `Search` blends only once the live version has the field, and reads
+  remote-or-built-in from that field. The read is cached under `Search::LIVE_MEANING_TAG`
+  (300 s; a failed read is "no field" for 60 s) and forgotten by `Search::forgetLiveMeaning()` after
+  every create, alter and alias swap the plugin makes. **Anything new that changes a live schema or
+  moves an alias must call it**, or keys go on blending (or not) on the old version for up to five
+  minutes. A schema changed outside the plugin is picked up only by the TTL.
+- **`Collections::apply()` does not push presets**; the console's `collections/apply` does, through
+  `Presets::apply()`. A missing preset is silent (above), so a service-level test that relies on a
+  preset's `per_page` must push it itself.
 - **A provider (remote) model refuses prefix search on the embedding field**: "Prefix search is not
   supported for remote embedders. Please set `prefix=false` …". A blanket `prefix=false` kills prefix
   matching on the word fields too (text_match 0), so give `prefix` per `query_by` field, `false` for

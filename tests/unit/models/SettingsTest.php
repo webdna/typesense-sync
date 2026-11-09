@@ -23,6 +23,11 @@ use webdna\typesensesync\tests\fixtures\formatters\ThrowingFormatter;
  */
 class SettingsTest extends Unit
 {
+    /**
+     * The preset a meaning collection needs, for the key to blend into (semantic BR-9, TN-13).
+     */
+    private const WORD_PRESET = ['presets' => ['default' => ['query_by' => 'title']], 'search' => ['preset' => 'default']];
+
     protected function _after(): void
     {
         unset($_SERVER['TS_TEST_HOST'], $_SERVER['TS_TEST_KEY'], $_SERVER['TS_TEST_EMPTY'], $_SERVER['TS_TEST_EMBED_KEY']);
@@ -504,7 +509,7 @@ class SettingsTest extends Unit
         $settings = $this->settings([], ['content' => [
             'schema' => [['name' => 'summary', 'type' => 'string[]']],
             'semantic' => ['from' => ['title', 'summary'], 'model' => 'ts/all-MiniLM-L12-v2', 'distanceThreshold' => 0.7],
-        ]]);
+        ] + self::WORD_PRESET]);
 
         $this->assertSame([], $settings->getProblems([]));
         $this->assertSame([], $settings->getWarnings());
@@ -545,7 +550,7 @@ class SettingsTest extends Unit
         $settings = $this->settings([], ['content' => [
             'schema' => [['name' => 'views', 'type' => 'int32']],
             'semantic' => ['from' => ['title', 'body', 'views'], 'model' => 'ts/e5-small', 'distanceThreshold' => null],
-        ]]);
+        ] + self::WORD_PRESET]);
 
         $this->assertProblem('reads its meaning from "body" in "semantic.from", which is not one of its fields', $settings);
         $this->assertProblem('reads its meaning from "views" in "semantic.from", a int32 field', $settings);
@@ -583,7 +588,7 @@ class SettingsTest extends Unit
     {
         $settings = $this->settings([], ['content' => [
             'semantic' => ['from' => ['body'], 'model' => 'ts/e5-small', 'distanceThreshold' => null],
-        ]], []);
+        ] + self::WORD_PRESET], []);
 
         $this->assertSame([], $settings->getProblems([]));
     }
@@ -596,10 +601,35 @@ class SettingsTest extends Unit
         $_SERVER['TS_TEST_EMBED_KEY'] = 'sk-test-1234';
         $settings = $this->settings([], ['content' => [
             'semantic' => ['from' => ['title'], 'model' => 'openai/text-embedding-3-small', 'apiKey' => '$TS_TEST_EMBED_KEY'],
-        ]]);
+        ] + self::WORD_PRESET]);
 
         $this->assertSame([], $settings->getProblems([]));
         $this->assertSame(['Collection "content": searches will always find something; set semantic.distanceThreshold.'], $settings->getWarnings());
+    }
+
+    /**
+     * TN-13 (BR-9): the key blends meaning into its preset's `query_by`, so a meaning collection
+     * with no preset, or one without `query_by`, is a problem; an undeclared preset is named once,
+     * by its own problem.
+     */
+    public function testAMeaningCollectionNeedsAPresetThatSetsQueryBy(): void
+    {
+        $semantic = ['from' => ['title'], 'model' => 'ts/e5-small', 'distanceThreshold' => null];
+        $sentence = 'Collection "content" searches by meaning, so its "search.preset" must set "query_by"';
+
+        $this->assertProblem($sentence, $this->settings([], ['content' => ['semantic' => $semantic]]));
+        $this->assertProblem($sentence, $this->settings([], ['content' => [
+            'semantic' => $semantic,
+            'presets' => ['default' => ['per_page' => 20, 'query_by' => ' , ']],
+            'search' => ['preset' => 'default'],
+        ]]));
+
+        $undeclared = $this->settings([], ['content' => ['semantic' => $semantic, 'search' => ['preset' => 'missing']]]);
+        $this->assertProblem('uses the preset "missing", which it does not declare', $undeclared);
+        $this->assertStringNotContainsString($sentence, implode("\n", $undeclared->getProblems([])));
+
+        $this->assertSame([], $this->settings([], ['content' => ['semantic' => $semantic] + self::WORD_PRESET])->getProblems([]));
+        $this->assertSame([], $this->settings([], ['content' => []])->getProblems([]), 'a word-only collection needs no preset');
     }
 
     // Helpers ---------------------------------------------------------------------------------

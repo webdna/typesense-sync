@@ -4,6 +4,7 @@ namespace webdna\typesensesync\tests\unit\services;
 
 use Codeception\Test\Unit;
 use Craft;
+use GuzzleHttp\Psr7\Response;
 use RuntimeException;
 use webdna\typesensesync\events\DefineScopedKeyEvent;
 use webdna\typesensesync\models\Settings;
@@ -34,6 +35,7 @@ class SearchTest extends Unit
         $this->originalClient = $this->plugin->client;
         $this->useSettings($this->settings());
         $this->search()->setNow(self::NOW);
+        Search::forgetLiveMeaning();
     }
 
     protected function _after(): void
@@ -287,6 +289,189 @@ class SearchTest extends Unit
         $html = Craft::$app->getView()->renderString("{{ craft.typesense.searchConfig('content') is null ? 'unavailable' }}");
 
         $this->assertSame('unavailable', $html);
+    }
+
+    // The blend in the key (semantic search BR-9 to BR-12) --------------------------------------
+
+    /**
+     * BR-9 to BR-12 for a built-in model: the preset's fields and weights plus the meaning field at
+     * their lowest weight, the weight as alpha, the threshold, no `prefix`, the vectors excluded;
+     * the live schema is read once and the next key reuses it. TN-8: the caller's own values for
+     * the blend's parameters are ignored.
+     */
+    public function testABuiltInMeaningKeyBlendsIntoThePresetsFields(): void
+    {
+        $this->useMeaning(['model' => 'ts/all-MiniLM-L12-v2', 'weight' => 0.4, 'distanceThreshold' => 0.65], ['query_by' => 'title,body', 'query_by_weights' => '3,2']);
+        $this->liveField('ts/all-MiniLM-L12-v2');
+
+        $params = $this->search()->scopedKeyParams('content', [
+            'query_by' => 'title', 'vector_query' => 'embedding:([], alpha: 1)', 'prefix' => 'true', 'query_by_weights' => '9',
+            'excludeFields' => ['body'],
+        ]);
+
+        $this->assertSame([
+            'filter_by' => 'postDate:<=' . self::NOW . ' && expiryDate:>' . self::NOW,
+            'exclude_fields' => 'body,embedding',
+            'query_by' => 'title,body,embedding',
+            'query_by_weights' => '3,2,2',
+            'vector_query' => 'embedding:([], alpha: 0.4, distance_threshold: 0.65)',
+            'preset' => 't_content_default',
+            'expires_at' => self::NOW + 3600,
+        ], $params);
+
+        $this->assertSame($params, $this->search()->scopedKeyParams('content', ['excludeFields' => ['body']]), 'the caller\'s blend values change nothing');
+        $this->assertSame(['GET /aliases/t_content [admin-key]', 'GET /collections/t_content_1 [admin-key]'], $this->http()->requests(), 'read once, then cached');
+    }
+
+    /**
+     * BR-9 for a provider model: `prefix` per field, the preset's for the word fields (true where it
+     * sets none) and false for the meaning field; 1 per field when the preset has no weights; no
+     * threshold for a provider unless declared (BR-12). TN-14's server half is the integration test.
+     */
+    public function testARemoteMeaningKeyTurnsPrefixOffForTheMeaningFieldOnly(): void
+    {
+        $this->useMeaning(['model' => 'openai/text-embedding-3-small', 'apiKey' => '$TS_UNIT_EMBED_KEY'], ['query_by' => 'title, body']);
+        $this->liveField('openai/text-embedding-3-small');
+
+        $params = $this->search()->scopedKeyParams('content');
+
+        $this->assertSame('title,body,embedding', $params['query_by'] ?? null);
+        $this->assertSame('1,1,1', $params['query_by_weights'] ?? null);
+        $this->assertSame('true,true,false', $params['prefix'] ?? null);
+        $this->assertSame('embedding:([], alpha: 0.3)', $params['vector_query'] ?? null, 'the default weight, no threshold');
+
+        // A preset's single prefix applies to each word field; a list is kept as it is.
+        foreach (['false' => 'false,false,false', 'true,false' => 'true,false,false'] as $prefix => $expected) {
+            Search::forgetLiveMeaning();
+            $this->useMeaning(['model' => 'openai/text-embedding-3-small', 'apiKey' => '$TS_UNIT_EMBED_KEY'], ['query_by' => 'title,body', 'prefix' => $prefix]);
+            $this->liveField('openai/text-embedding-3-small');
+            $this->assertSame($expected, $this->search()->scopedKeyParams('content')['prefix'] ?? null);
+        }
+    }
+
+    /**
+     * The state table and the B3 guardrail: declared but not yet rebuilt, the live collection has
+     * no meaning field, so the key does not blend (it would fail every search); it still excludes
+     * the field. Forgetting (as apply and recreate do) makes the next key read the server again.
+     */
+    public function testNoBlendUntilTheMeaningFieldIsLive(): void
+    {
+        $this->useMeaning(['model' => 'ts/e5-small', 'distanceThreshold' => null], ['query_by' => 'title']);
+        $this->respond(['name' => 't_content', 'collection_name' => 't_content_1'], ['name' => 't_content_1', 'fields' => [['name' => 'title', 'type' => 'string']]]);
+
+        $params = $this->search()->scopedKeyParams('content');
+        $this->assertSame('embedding', $params['exclude_fields'] ?? null, 'BR-10 holds before the rebuild too');
+        $this->assertArrayNotHasKey('vector_query', $params);
+        $this->assertArrayNotHasKey('query_by', $params);
+
+        Search::forgetLiveMeaning();
+        $this->liveField('ts/e5-small', 't_content_2');
+        $this->assertSame('embedding:([], alpha: 0.3)', $this->search()->scopedKeyParams('content')['vector_query'] ?? null);
+        $this->assertCount(4, $this->http()->requests());
+    }
+
+    /**
+     * A live state that cannot be read gives a word search, not no search.
+     */
+    public function testAnUnreadableLiveStateGivesAWordKey(): void
+    {
+        $this->useMeaning(['model' => 'ts/e5-small', 'distanceThreshold' => null], ['query_by' => 'title']);
+        $this->http()->handler->append(new Response(503, [], '{"message":"Not ready"}'));
+
+        $params = $this->search()->scopedKeyParams('content');
+
+        $this->assertNotNull($params);
+        $this->assertArrayNotHasKey('vector_query', $params);
+        $this->assertSame('embedding', $params['exclude_fields'] ?? null);
+    }
+
+    /**
+     * TS-4 step 2 (BR-11): a changed weight is in the next key signed, with nothing rebuilt or read.
+     * The weight is never read from a preset.
+     */
+    public function testAChangedWeightIsInTheNextKey(): void
+    {
+        $this->useMeaning(['model' => 'ts/e5-small', 'distanceThreshold' => 0.8], ['query_by' => 'title']);
+        $this->liveField('ts/e5-small');
+        $this->search()->scopedKeyParams('content');
+
+        $this->useMeaning(['model' => 'ts/e5-small', 'distanceThreshold' => 0.8, 'weight' => 0.75], ['query_by' => 'title', 'alpha' => 0.1]);
+
+        $this->assertSame('embedding:([], alpha: 0.75, distance_threshold: 0.8)', $this->search()->scopedKeyParams('content')['vector_query'] ?? null);
+    }
+
+    /**
+     * Regression row 3: a word-only collection reads no live state and blends nothing, and a
+     * caller may still embed its own `query_by` (MEANING_PARAMS are reserved for meaning only).
+     */
+    public function testAWordOnlyKeyIsUnchanged(): void
+    {
+        $this->useSettings($this->settings(['presets' => ['default' => ['query_by' => 'title']], 'search' => ['preset' => 'default']]));
+
+        $params = $this->search()->scopedKeyParams('content', ['query_by' => 'title,body', 'prefix' => 'false']);
+
+        $this->assertSame('title,body', $params['query_by'] ?? null);
+        $this->assertSame('false', $params['prefix'] ?? null);
+        $this->assertArrayNotHasKey('vector_query', $params);
+        $this->assertArrayNotHasKey('exclude_fields', $params);
+        $this->assertSame([], $this->http()->requests());
+    }
+
+    /**
+     * TN-13 at signing time: with no preset `query_by` (a config problem) the key searches by words.
+     */
+    public function testAMeaningKeyWithoutAPresetQueryByDoesNotBlend(): void
+    {
+        $this->useSettings($this->settings(['semantic' => ['from' => ['title'], 'model' => 'ts/e5-small']]));
+        $this->liveField('ts/e5-small');
+
+        $params = $this->search()->scopedKeyParams('content');
+
+        $this->assertArrayNotHasKey('vector_query', $params);
+        $this->assertArrayNotHasKey('query_by', $params);
+        $this->assertSame('', $params['preset']);
+    }
+
+    /**
+     * @param array<string, mixed> $semantic
+     * @param array<string, scalar> $preset
+     */
+    private function useMeaning(array $semantic, array $preset): void
+    {
+        $this->useSettings($this->settings([
+            'semantic' => $semantic + ['from' => ['title']],
+            'presets' => ['default' => $preset],
+            'search' => ['preset' => 'default'],
+        ]));
+    }
+
+    /**
+     * Queue the live alias and a version holding a meaning field filled by the model.
+     */
+    private function liveField(string $model, string $version = 't_content_1'): void
+    {
+        $this->respond(['name' => 't_content', 'collection_name' => $version], ['name' => $version, 'fields' => [
+            ['name' => 'title', 'type' => 'string'],
+            ['name' => 'embedding', 'type' => 'float[]', 'num_dim' => 384, 'embed' => ['from' => ['title'], 'model_config' => ['model_name' => $model]]],
+        ]]);
+    }
+
+    /**
+     * @param array<string, mixed> ...$bodies
+     */
+    private function respond(array ...$bodies): void
+    {
+        foreach ($bodies as $body) {
+            $this->http()->handler->append(new Response(200, ['Content-Type' => 'application/json'], (string)json_encode($body)));
+        }
+    }
+
+    private function http(): MockedClient
+    {
+        $http = $this->plugin->client;
+        assert($http instanceof MockedClient);
+
+        return $http;
     }
 
     /**

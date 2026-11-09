@@ -510,7 +510,7 @@ class ConsoleTest extends Unit
         $this->assertSame(ExitCode::OK, $this->command('collections/apply')['exit']);
         $this->useSettings($this->settings(values: ['collections' => ['content' => ['semantic' => [
             'from' => ['title'], 'model' => 'openai/stub-model', 'apiKey' => '$TYPESENSE_TEST_EMBED_KEY', 'url' => '$TYPESENSE_TEST_EMBEDDER_URL',
-        ]]]]));
+        ], 'presets' => ['default' => ['query_by' => 'title']], 'search' => ['preset' => 'default']]]]));
 
         $run = $this->command('collections/apply', ['collection' => 'content', 'semanticKey' => true]);
         $this->assertSame(ExitCode::UNSPECIFIED_ERROR, $run['exit']);

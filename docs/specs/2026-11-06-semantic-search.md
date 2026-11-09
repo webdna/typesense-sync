@@ -601,8 +601,36 @@ and 4 are independent and may run in either order.
       green twice in a row without a restart) and `ConsoleTest` +1 (the option does only the
       rotation; blocked exits 1). Mutation caught: the plain PATCH of the declaration → the next
       meaning search fails "Text embedder was not found.", P1's bug.
-- [ ] **4.1 The blend in the key** - `src/services/Search.php` (`scopedKeyParams`, `RESERVED_PARAMS`)
+- [x] **4.1 The blend in the key** - `src/services/Search.php` (`scopedKeyParams`, `RESERVED_PARAMS`)
       Rules: BR-9, BR-10, BR-11, BR-12 - Verify: TS-1 step 4, TS-4 step 2, TN-8, TN-13, TN-14, regression rows 3-4
+      *As built (9 Nov 2026):* for a collection declaring `semantic`, `exclude_fields` always holds
+      `embedding` (BR-10), and the new `Search::MEANING_PARAMS` (`query_by`, `query_by_weights`,
+      `prefix`, `vector_query`) are reserved like `RESERVED_PARAMS`; a word-only collection still
+      embeds a caller's value for them (regression row 3). **The key blends only when the LIVE
+      collection has the meaning field**, as the state table needs ("Search is unchanged until the
+      rebuild") and B3 guards: `Search::liveMeaning()` reads the live schema through
+      `Collections::getLiveSchema()` (alias, then version: two requests), caches `{field, remote}`
+      for 300 s under the tag `Search::LIVE_MEANING_TAG`, and a failed read is "no field" for 60 s,
+      so the page still gets a word search. `Search::forgetLiveMeaning()` invalidates the tag after
+      `apply`'s create and alter and after each alias swap in a recreate. **Remote or built-in comes
+      from the live field's `model_name`**, not the declaration, since the live field is the one
+      searched until a rebuild. `blend()`: the key's preset's `query_by` (else `search.preset`'s), its
+      `query_by_weights` (1 each when absent or the wrong length) plus their lowest for `embedding`,
+      `prefix` per field for a remote model (the preset's: one value repeated, or a list of the right
+      length, else `true`; `false` for `embedding`), and `vector_query` `embedding:([], alpha: <w>[,
+      distance_threshold: <t>])` (numbers without trailing zeros). No word field → no blend and a
+      warning. **TN-13** is a problem in `Settings` (the `presetProblems()` loop): a semantic
+      collection whose `search.preset` is unset, or declared without a non-empty `query_by`; an
+      undeclared preset keeps its own TN-4 problem only. Tests: unit `SearchTest` +7 (built-in
+      blend with the caller's values ignored and the read cached; remote prefixes; no blend before
+      the field is live, then a re-read after forgetting; an unreadable state; a changed weight;
+      word-only unchanged with no request made; no preset `query_by`), `SettingsTest` +1 (TN-13),
+      4 fixtures given a preset; integration `RecreateTest` +1 (TS-1 step 4, TN-8, TN-14, regression
+      rows 3-4, a multi-search) and TS-4 steps 1-3 now check the key (still blends while a rebuild is
+      pending, alpha 0.7, nothing after switching off); `ConsoleTest` fixture given a preset.
+      Mutations caught: no live check, blanket `prefix=false`, `vector_query` without `query_by`,
+      `embedding` not excluded. Note: `Collections::apply()` does not push presets (the console's
+      `apply` does through `Presets::apply()`), so a service-level test pushes them itself.
 - [ ] **5.1 Utility and status** - `src/utilities/Utility.php`, `src/templates/_utility.twig`, `CollectionsController::actionStatus`, translations
       Rules: BR-15 - Verify: TS-1 step 5, B5 #1
 - [ ] **6.1 St Monica replay and thresholds** - `Semantic::THRESHOLDS`, `composer test:semantic`, `tests/integration/SemanticRealModelTest.php`

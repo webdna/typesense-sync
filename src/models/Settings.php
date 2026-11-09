@@ -782,6 +782,18 @@ class Settings extends Model
                 array_push($errors, ...$reasons);
             }
 
+            // Semantic search BR-9, TN-13: the key blends meaning into the preset's word fields.
+            // A preset that is undeclared or broken is named above, not twice.
+            if ($collection->semantic !== null) {
+                $preset = $collection->preset;
+                $valid = $collection->getValidPresets();
+                $queryBy = $preset !== null && isset($valid[$preset]) ? ($valid[$preset]['query_by'] ?? null) : null;
+
+                if (($preset === null || isset($valid[$preset])) && (!is_scalar($queryBy) || trim((string)$queryBy, " ,") === '')) {
+                    $errors[] = Craft::t('typesense-sync', 'Collection "{collection}" searches by meaning, so its "search.preset" must set "query_by": the search key blends the meaning field into those fields.', ['collection' => $handle]);
+                }
+            }
+
             if (!$collection->hasName()) {
                 $errors[] = Craft::t('typesense-sync', 'Collection "{handle}" is named "{name}", which resolves to nothing.', [
                     'handle' => $handle,

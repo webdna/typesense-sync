@@ -404,6 +404,8 @@ class Collections extends Component
                 $this->client()->aliases->upsert($alias, ['collection_name' => $name]);
             } catch (Throwable $e) {
                 throw $this->failure(Craft::t('typesense-sync', 'Could not create "{name}"', ['name' => $name]), $e);
+            } finally {
+                Search::forgetLiveMeaning();
             }
 
             return $this->result(self::ACTION_CREATE, $name, $schema, true, Craft::t('typesense-sync', 'Created {name} ({count} fields), aliased as {alias}. It is empty until a sync fills it.', [
@@ -467,6 +469,9 @@ class Collections extends Component
                 $this->client()->collections[$name]->update(['fields' => $fields]);
             } catch (Throwable $e) {
                 throw $this->failure(Craft::t('typesense-sync', 'Could not alter "{name}"', ['name' => $name]), $e);
+            } finally {
+                // Switching meaning off drops the field: no key may blend on it from here (BR-9).
+                Search::forgetLiveMeaning();
             }
         }
 
@@ -751,11 +756,14 @@ class Collections extends Component
         }
 
         // Back to back, in reference order: until the last swap, a join from a new version
-        // through the alias of an old one finds nothing.
+        // through the alias of an old one finds nothing. A swap can bring a meaning field live, so
+        // what keys know of it is forgotten after each one (BR-9).
         foreach ($builds as $build) {
             try {
                 $this->client()->aliases->upsert($build['alias'], ['collection_name' => $build['to']]);
+                Search::forgetLiveMeaning();
             } catch (Throwable $e) {
+                Search::forgetLiveMeaning();
                 throw $this->failure(Craft::t('typesense-sync', 'Could not point {alias} at {name}; the aliases before it were swapped ({swapped}). Recreate "{collection}" again', [
                     'alias' => $build['alias'],
                     'name' => $build['to'],

@@ -81,6 +81,10 @@ class RecreateTest extends Unit
 
         $this->plugin->client->importTimeout = Semantic::IMPORT_TIMEOUT;
         TestCollections::deleteAll($this->admin, $this->prefix);
+
+        if ($this->searchKeyId !== null) {
+            $this->admin->keys[$this->searchKeyId]->delete();
+        }
         $this->plugin->targets->setSettings(null);
         $this->plugin->client->setClient(null);
     }
@@ -156,11 +160,13 @@ class RecreateTest extends Unit
         $this->assertTrue($diff['needsRecreate']);
         $this->assertSame(['meaning settings changed (from)'], $diff['recreateReasons']);
         $this->assertSame(Collections::ACTION_NEEDS_RECREATE, $this->plugin->collections->apply('people')['action']);
+        $this->assertSame('embedding:([], alpha: 0.3)', $this->plugin->search->scopedKeyParams('people')['vector_query'] ?? null, 'keys still blend on the live field');
 
-        // Step 2.
+        // Step 2 (BR-11): the next key carries the new weight, with nothing rebuilt.
         $this->useSettings($this->settings(['semantic' => ['weight' => 0.7] + $semantic]));
         $this->assertTrue($this->plugin->collections->diff('people')['upToDate'], 'weight never touches the schema');
         $this->assertSame(Collections::ACTION_NONE, $this->plugin->collections->apply('people')['action']);
+        $this->assertSame('embedding:([], alpha: 0.7)', $this->plugin->search->scopedKeyParams('people')['vector_query'] ?? null);
 
         // Step 3.
         $this->useSettings($this->settings());
@@ -171,6 +177,69 @@ class RecreateTest extends Unit
         $this->assertNull($this->embeddingField('people_2'));
         $this->assertSame(1, $this->search('people', ['q' => 'Ada'])['found'], 'word search answers');
         $this->assertTrue($this->plugin->collections->diff('people')['upToDate']);
+
+        $params = (array)$this->plugin->search->scopedKeyParams('people');
+        $this->assertArrayNotHasKey('vector_query', $params, 'the next key carries no blend');
+        $this->assertStringNotContainsString('embedding', implode(' ', array_map('strval', $params)));
+    }
+
+    /**
+     * Semantic search 4.1: TS-1 step 4, TN-8, TN-14 and regression rows 3-4 against 30.0 and the
+     * stub. Before the rebuild a key searches by words; after it, a page asking for its own fields,
+     * its own `vector_query`, the vectors and `prefix=true` still gets the key's blend, no vector,
+     * an answer from a remote model, and prefix matching on the word field; the preset's other
+     * settings still apply, in a single search and in each search of a multi-search.
+     */
+    public function testAKeyBlendsMeaningWhateverThePageAsks(): void
+    {
+        $people = ['presets' => ['default' => ['query_by' => 'title', 'per_page' => 1]], 'search' => ['preset' => 'default']];
+        $this->useRealSearchKey($people);
+        $this->plugin->collections->apply('people');
+        $this->plugin->presets->apply('people');
+        $this->indexedEntry('people', 'Ada Lovelace');
+        $this->indexedEntry('people', 'Grace Hopper');
+
+        // Regression row 3: word-only, the page's own field list and the preset both still work.
+        $words = $this->searchWithKey('people', ['q' => 'Lovelace', 'query_by' => 'title']);
+        $this->assertSame(1, $words['found']);
+        $this->assertArrayNotHasKey('vector_distance', $words['hits'][0]);
+
+        // Declared, not yet rebuilt: search is unchanged (state table, B3 guardrail).
+        $people += ['semantic' => self::STUB_SEMANTIC];
+        $this->useSettings($this->settings($people));
+        $this->assertSame(1, $this->searchWithKey('people', ['q' => 'Lovelace', 'query_by' => 'title'])['found']);
+
+        $this->plugin->collections->recreate('people');
+
+        // TS-1 step 4: the page sends only `q` and its own `query_by`.
+        $nonsense = bin2hex(random_bytes(6));
+        $found = $this->searchWithKey('people', ['q' => $nonsense, 'query_by' => 'title']);
+        $this->assertSame(2, $found['found'], 'meaning finds what the words cannot (no threshold for a provider)');
+        $this->assertCount(1, $found['hits'], 'the preset\'s per_page still applies (regression row 4)');
+        $this->assertArrayHasKey('vector_distance', $found['hits'][0]);
+        $this->assertArrayNotHasKey('embedding', $found['hits'][0]['document']);
+
+        // TN-8: the page's own vector_query (a threshold nothing passes) and its own field lists lose.
+        $asked = $this->searchWithKey('people', [
+            'q' => bin2hex(random_bytes(6)), 'query_by' => 'title',
+            'vector_query' => 'embedding:([], alpha: 0.3, distance_threshold: 0.000001)',
+            'exclude_fields' => '', 'include_fields' => 'id,title,embedding',
+        ]);
+        $this->assertSame(2, $asked['found'], 'the key\'s vector_query wins');
+        $this->assertArrayNotHasKey('embedding', $asked['hits'][0]['document'], 'BR-10');
+
+        // TN-14: a remote model with the page's prefix=true answers, prefix-matching the title.
+        $prefixed = $this->searchWithKey('people', ['q' => 'Lovel', 'query_by' => 'title', 'prefix' => 'true', 'per_page' => 2]);
+        $this->assertSame('Ada Lovelace', $prefixed['hits'][0]['document']['title'] ?? null);
+        $this->assertGreaterThan(0, $prefixed['hits'][0]['text_match'] ?? 0, 'the word field still matches by prefix');
+
+        // Each search of a multi-search.
+        $key = (string)$this->plugin->search->scopedKey('people');
+        $multi = $this->plugin->client->createClient($this->settings(), 0, $key)->multiSearch->perform(['searches' => [
+            ['collection' => $this->prefix . 'people', 'q' => bin2hex(random_bytes(6)), 'query_by' => 'title', 'prefix' => 'true'],
+        ]]);
+        $this->assertSame(2, $multi['results'][0]['found'] ?? null, json_encode($multi['results'][0] ?? []) ?: '');
+        $this->assertArrayHasKey('vector_distance', $multi['results'][0]['hits'][0]);
     }
 
     /**
@@ -340,6 +409,46 @@ class RecreateTest extends Unit
     private const STUB_SEMANTIC = [
         'from' => ['title'], 'model' => 'openai/stub-model', 'apiKey' => '$TYPESENSE_TEST_EMBED_KEY', 'url' => '$TYPESENSE_TEST_EMBEDDER_URL',
     ];
+
+    /**
+     * The preset settings() gives a meaning collection that declares no `search` of its own.
+     */
+    private const WORD_PRESET = ['presets' => ['default' => ['query_by' => 'title']], 'search' => ['preset' => 'default']];
+
+    /**
+     * The search-only key the settings carry: a placeholder until a test makes a real one with
+     * useRealSearchKey(), since signing never reaches the server.
+     */
+    private string $searchKey = 'unused-search-key';
+
+    private ?int $searchKeyId = null;
+
+    /**
+     * Make a real search-only key and put it in the settings, so a signed key can search.
+     *
+     * @param array<string, mixed> $people
+     */
+    private function useRealSearchKey(array $people): void
+    {
+        $key = $this->admin->keys->create(['description' => $this->prefix . 'search', 'actions' => ['documents:search'], 'collections' => ['*']]);
+        $this->searchKey = (string)$key['value'];
+        $this->searchKeyId = (int)$key['id'];
+        $this->useSettings($this->settings($people));
+    }
+
+    /**
+     * Search through a key the plugin signed, as a page's script would.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    private function searchWithKey(string $collection, array $params): array
+    {
+        $key = (string)$this->plugin->search->scopedKey($collection);
+        $client = $this->plugin->client->createClient($this->settings(), 0, $key);
+
+        return $client->collections[$this->prefix . $collection]->documents->search($params);
+    }
 
     private bool $stubTouched = false;
 
@@ -654,11 +763,17 @@ class RecreateTest extends Unit
      */
     private function settings(array $people = [], array $values = []): Settings
     {
+        // A meaning collection needs a preset whose `query_by` its keys blend into (TN-13).
+        if (isset($people['semantic']) && !isset($people['search'])) {
+            $people += self::WORD_PRESET;
+        }
+
         return new Settings($values + [
             'host' => (string)getenv('TYPESENSE_TEST_HOST'),
             'port' => (string)getenv('TYPESENSE_TEST_PORT'),
             'protocol' => (string)getenv('TYPESENSE_TEST_PROTOCOL'),
             'apiKey' => (string)getenv('TYPESENSE_TEST_API_KEY'),
+            'searchApiKey' => $this->searchKey,
             'collectionPrefix' => $this->prefix,
             'collections' => ['people' => $people, 'posts' => []],
             'sources' => [
