@@ -5,6 +5,7 @@ namespace webdna\typesensesync\services;
 use Craft;
 use craft\base\Component;
 use craft\base\ElementInterface;
+use craft\db\QueryAbortedException;
 use craft\elements\Category;
 use craft\elements\db\ElementQueryInterface;
 use craft\elements\Entry;
@@ -477,6 +478,52 @@ class Sync extends Component
         } catch (SyncException) {
             $run['failed'] += count($batch);
         }
+    }
+
+    /**
+     * The document the collection's first indexable source element would be written as, or null
+     * when none would be: the semantic trial's one document (semantic search spec BR-8). Built by
+     * the same path as a reindex, handlers included.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function firstDocument(string $collection): ?array
+    {
+        $targets = $this->targets();
+        $rerouted = $targets->hasEventHandlers(Targets::EVENT_RESOLVE_TARGET);
+
+        foreach ($this->settings()->getTargetsForCollection($collection) as $target) {
+            $query = $this->queryForTarget($target);
+
+            if ($query === null) {
+                continue;
+            }
+
+            $formatter = $targets->formatterFor($target);
+
+            try {
+                foreach ($query->batch(10) as $elements) {
+                    /** @var ElementInterface $element */
+                    foreach ($elements as $element) {
+                        if ($rerouted && $targets->resolveTargetFor($element)?->collection !== $collection) {
+                            continue;
+                        }
+
+                        $document = $this->documentFor($element, $target, $formatter);
+
+                        if ($document !== null) {
+                            return $document;
+                        }
+                    }
+                }
+            } catch (QueryAbortedException) {
+                // A query that can match nothing (a source naming no section yet): as Craft's own
+                // all() reads it, no elements.
+                continue;
+            }
+        }
+
+        return null;
     }
 
     /**

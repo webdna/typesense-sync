@@ -495,8 +495,45 @@ and 4 are independent and may run in either order.
       an unscrubbed rejected line, an unscrubbed connection message (1 failure each). composer check
       green on 8.2 + 8.4 (unit 369, integration 233), Commerce 7. The README's server-log sentence
       (BR-4) is phase 6's.
-- [ ] **3.1 The trial** - new `src/services/Semantic.php` (`trial()`), called from `apply()`, `recreate()`, `setup`
+- [x] **3.1 The trial** - new `src/services/Semantic.php` (`trial()`), called from `apply()`, `recreate()`, `setup`
       Rules: BR-8 - Verify: TS-3, TN-6, TN-12, TN-15
+      *As built (9 Nov 2026):* `Semantic` is now a plugin component (`semantic`). `trial($handle)`
+      does nothing without `semantic`. Otherwise it creates `<collectionPrefix>semantic_trial_<12 hex>`
+      (`TRIAL_NAME`; the prefix is used as configured, so `lll_` gives `lll_semantic_trial_…`). The
+      trial collection holds only the `from` fields, made optional and stripped of `reference`
+      (the trial does not test joins), then the meaning field exactly as declared. It imports the
+      first source element's document, cut down to `id` plus the `from` fields; the new
+      `Sync::firstDocument()` builds it through the reindex path, handlers included. The trial
+      collection is deleted in `finally`. A refused create leaves nothing to delete; a failed delete
+      is logged, never thrown. With no source element, the create alone is the trial: it makes one
+      provider call or one model load. **Callers:** `apply()`'s create path, after the dry-run return
+      and before `ensureSets()` (`setup` reaches it through `apply()`, and dry runs never trial).
+      `recreatePlan()` trials every handle in the plan, dependants included, before the first
+      `build()`, so a refusal leaves nothing to clean up. Alters never trial: BR-6 leaves none that
+      adds the field. **Classifier:** `classify(message)` matches the recorded 30.0 texts in this
+      order: key (`OpenAI API error:` + "api key"), model ("Model not found" / "Model file not found"
+      / `OpenAI API error:` + model + "does not exist|not found"), memory, then unreachable (empty,
+      or `{"message": "Bad request."}`). `classifyFailure(e)` returns "stopped" for anything that is
+      not a `TypesenseClientError`, because no answer came back (TN-15). An unclassified provider
+      error (the stub's 500, a missing `api_key`) is passed through after "Typesense refused the
+      meaning field:". An import line's `error` + `embedding_error` is classified the same way. The
+      message reads `<sentence>. Nothing was built for "<handle>". Typesense said: <scrubbed text>`,
+      so the key shows as `••••` + its last four (TS-3 step 1). `firstDocument()` reads a
+      `QueryAbortedException` as "no elements", as Craft's `all()` does, so a source naming a missing
+      section does not break `apply()`. **TN-6 gap, for Sam:** the "orphans line (existing)" lists
+      orphaned *rules rows*, not collections. A trial collection left by a killed run is never reused
+      or touched (proved), but **nothing reports it**. Either a utility line for
+      `*semantic_trial_*` collections, or TN-6 reworded. Tests: unit `SemanticTest` (19: every
+      recorded text, a 404 "Model not found", a dropped connection, the shapes); integration
+      `RecreateTest` +3 on 30.0 + stub: a wrong key → "The provider refused the key", masked, absent
+      from the chain and the log, no version or trial left, alias and word search unchanged, posts
+      untouched (TS-3 1-4); `ts/does-not-exist` → "The model is not known to the server" (TS-3 5); a
+      passing trial = exactly 2 stub calls of 1 input, the leftover kept, nothing of its own left
+      (TN-6). Two unit `CollectionsTest` create tests swap in a no-op trial (they test the create
+      itself, with no database). Mutation caught: the trial call removed from `recreatePlan()` → the
+      refusal reads "Could not create …". composer check green on 8.2 + 8.4 (unit 388, integration
+      236), Commerce 7, leak grep empty. Not driven in a browser: the utility shows the same
+      `SyncException` through its existing error path.
 - [ ] **3.2 Apply and recreate for meaning** - `src/services/Collections.php`, `src/services/Sync.php` (import batch and timeout)
       Rules: BR-6, BR-13, BR-14 - Verify: TS-1, TS-4 steps 1-3, TN-7, TN-9, TN-11
 - [ ] **3.3 Key rotation** - `src/console/controllers/CollectionsController.php` (`--semantic-key`), the single drop-and-add PATCH in `src/services/Collections.php`

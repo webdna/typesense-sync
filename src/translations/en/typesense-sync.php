@@ -592,4 +592,12 @@ return [
     'Collection "{collection}" reads its meaning from "{field}" in "semantic.from", a {type} field; meaning is read from string or string[] fields only.' => 'Collection "{collection}" reads its meaning from "{field}" in "semantic.from", a {type} field; meaning is read from string or string[] fields only.',
     'meaning field added' => 'meaning field added',
     'meaning settings changed ({changes})' => 'meaning settings changed ({changes})',
+    'The provider refused the key' => 'The provider refused the key',
+    'The model is not known to the server' => 'The model is not known to the server',
+    'The server does not have enough memory for this model' => 'The server does not have enough memory for this model',
+    'The provider could not be reached' => 'The provider could not be reached',
+    'Typesense stopped answering while loading the model; it may have run out of memory' => 'Typesense stopped answering while loading the model; it may have run out of memory',
+    'Typesense refused the meaning field: {message}. Nothing was built for "{collection}".' => 'Typesense refused the meaning field: {message}. Nothing was built for "{collection}".',
+    '{sentence}. Nothing was built for "{collection}".' => '{sentence}. Nothing was built for "{collection}".',
+    'Typesense said: {message}' => 'Typesense said: {message}',
 ];

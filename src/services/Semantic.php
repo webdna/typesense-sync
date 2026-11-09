@@ -2,11 +2,22 @@
 
 namespace webdna\typesensesync\services;
 
+use Craft;
 use craft\base\Component;
+use Throwable;
+use Typesense\Client as TypesenseClient;
+use Typesense\Exceptions\TypesenseClientError;
+use webdna\typesensesync\errors\SyncException;
+use webdna\typesensesync\helpers\Secrets;
+use webdna\typesensesync\models\SemanticConfig;
+use webdna\typesensesync\models\Settings;
+use webdna\typesensesync\TypesenseSync;
+use yii\base\InvalidConfigException;
 
 /**
  * Search by meaning (semantic search spec, 1.3.0).
  *
+ * @phpstan-type Refusal 'key'|'model'|'memory'|'unreachable'|'stopped'
  * @since 1.3.0
  */
 class Semantic extends Component
@@ -19,4 +30,290 @@ class Semantic extends Component
      * @var array<string, float>
      */
     public const THRESHOLDS = [];
+
+    /**
+     * What every trial collection's name starts with, after the collection prefix (BR-8, TN-6).
+     */
+    public const TRIAL_NAME = 'semantic_trial_';
+
+    /**
+     * BR-8's five refusals, as sentence() takes them.
+     */
+    public const REFUSED_KEY = 'key';
+    public const UNKNOWN_MODEL = 'model';
+    public const NO_MEMORY = 'memory';
+    public const UNREACHABLE = 'unreachable';
+    public const STOPPED = 'stopped';
+
+    /**
+     * The trial (BR-8): build the collection's meaning field once, small, before a real create
+     * or recreate builds it. A throwaway collection holding the fields the meaning is read from
+     * and the meaning field is created under a fresh random name (TN-6), one document built from
+     * the collection's first source element is imported into it, and it is deleted, always, even
+     * on failure. Does nothing for a collection that does not declare `semantic`.
+     *
+     * Creating the field costs the server one provider call (it checks the key and the model) or
+     * loads a built-in model, which is where a refused key, an unknown model and too little memory
+     * show; the document proves an embedding is really made.
+     *
+     * @throws SyncException with BR-8's sentence and the scrubbed refusal, when the trial fails.
+     * @throws InvalidConfigException for an undeclared collection.
+     */
+    public function trial(string $collection): void
+    {
+        $settings = $this->settings();
+        $config = $settings->getCollectionConfig($collection)
+            ?? throw new InvalidConfigException(Craft::t('typesense-sync', 'No collection "{collection}" is declared in config/typesense-sync.php.', ['collection' => $collection]));
+
+        if ($config->semantic === null) {
+            return;
+        }
+
+        $schema = self::trialSchema(
+            $settings->getCollectionPrefix() . self::TRIAL_NAME . bin2hex(random_bytes(6)),
+            $config->semantic,
+            TypesenseSync::getInstance()->collections->getDesiredFields($collection),
+        );
+
+        if ($schema === null) {
+            return;
+        }
+
+        $name = $schema['name'];
+        $client = $this->client();
+
+        try {
+            $client->collections->create($schema);
+        } catch (Throwable $e) {
+            // A refused create leaves nothing behind (profile, "Embedding fields").
+            throw $this->refusal($collection, $e);
+        }
+
+        try {
+            $document = TypesenseSync::getInstance()->sync->firstDocument($collection);
+
+            if ($document === null) {
+                return;
+            }
+
+            try {
+                $results = $client->collections[$name]->documents->import([self::trialDocument($document, $config->semantic)], ['action' => 'create']);
+            } catch (Throwable $e) {
+                throw $this->refusal($collection, $e);
+            }
+
+            foreach ((array)$results as $result) {
+                if (is_array($result) && ($result['success'] ?? true) === false) {
+                    throw $this->refused($collection, self::importError($result));
+                }
+            }
+        } finally {
+            $this->delete($name);
+        }
+    }
+
+    /**
+     * The trial's collection: the fields the meaning is read from, as declared but optional and
+     * without a reference (a join is not what the trial tests, and its target may not exist yet),
+     * then the meaning field itself. Null when the fields hold no meaning field.
+     *
+     * @param array<int, array<string, mixed>> $fields The collection's desired fields.
+     * @return array{name: string, fields: list<array<string, mixed>>}|null
+     */
+    public static function trialSchema(string $name, SemanticConfig $semantic, array $fields): ?array
+    {
+        $byName = [];
+
+        foreach ($fields as $field) {
+            $byName[(string)($field['name'] ?? '')] = $field;
+        }
+
+        if (!isset($byName[SemanticConfig::FIELD]['embed'])) {
+            return null;
+        }
+
+        $trial = [];
+
+        foreach ($semantic->from as $source) {
+            if (isset($byName[$source])) {
+                $field = $byName[$source];
+                unset($field['reference'], $field['async_reference']);
+                $field['optional'] = true;
+                $trial[] = $field;
+            }
+        }
+
+        $trial[] = $byName[SemanticConfig::FIELD];
+
+        return ['name' => $name, 'fields' => $trial];
+    }
+
+    /**
+     * The trial's document: the id and the fields the meaning is read from, nothing else.
+     *
+     * @param array<string, mixed> $document
+     * @return array<string, mixed>
+     */
+    public static function trialDocument(array $document, SemanticConfig $semantic): array
+    {
+        $trial = ['id' => (string)($document['id'] ?? '1')];
+
+        foreach ($semantic->from as $source) {
+            if (array_key_exists($source, $document)) {
+                $trial[$source] = $document[$source];
+            }
+        }
+
+        return $trial;
+    }
+
+    /**
+     * Which of BR-8's refusals a Typesense message is, by the texts 30.0 answers with (profile,
+     * "Embedding fields"), or null for any other. Works on a scrubbed message too.
+     *
+     * @return Refusal|null
+     */
+    public static function classify(string $message): ?string
+    {
+        $provider = preg_match('/OpenAI API error:(.*)$/s', $message, $match) === 1 ? trim($match[1]) : null;
+
+        if ($provider !== null && preg_match('/api[ _-]?key/i', $provider) === 1) {
+            return self::REFUSED_KEY;
+        }
+
+        if (str_contains($message, 'Model not found') || str_contains($message, 'Model file not found')) {
+            return self::UNKNOWN_MODEL;
+        }
+
+        if ($provider !== null && preg_match('/model/i', $provider) === 1 && preg_match('/does not exist|not found/i', $provider) === 1) {
+            return self::UNKNOWN_MODEL;
+        }
+
+        if (str_contains($message, 'Memory required to load the model exceeds free memory available')) {
+            return self::NO_MEMORY;
+        }
+
+        if ($provider !== null && ($provider === '' || json_decode($provider, true) === ['message' => 'Bad request.'])) {
+            return self::UNREACHABLE;
+        }
+
+        return null;
+    }
+
+    /**
+     * Which of BR-8's refusals a failed call is. A call that got no answer at all (anything but
+     * a Typesense error) means the server stopped answering, as when it is OOM-killed loading a
+     * model (TN-15).
+     *
+     * @return Refusal|null
+     */
+    public static function classifyFailure(Throwable $e): ?string
+    {
+        return $e instanceof TypesenseClientError ? self::classify($e->getMessage()) : self::STOPPED;
+    }
+
+    /**
+     * BR-8's sentence for a refusal.
+     *
+     * @param Refusal $kind
+     */
+    public static function sentence(string $kind): string
+    {
+        return match ($kind) {
+            self::REFUSED_KEY => Craft::t('typesense-sync', 'The provider refused the key'),
+            self::UNKNOWN_MODEL => Craft::t('typesense-sync', 'The model is not known to the server'),
+            self::NO_MEMORY => Craft::t('typesense-sync', 'The server does not have enough memory for this model'),
+            self::UNREACHABLE => Craft::t('typesense-sync', 'The provider could not be reached'),
+            self::STOPPED => Craft::t('typesense-sync', 'Typesense stopped answering while loading the model; it may have run out of memory'),
+        };
+    }
+
+    /**
+     * The whole message for a failed trial: BR-8's sentence and what Typesense said, or, for a
+     * refusal BR-8 does not name, "Typesense refused the meaning field:" and what it said. The
+     * text must already be scrubbed (BR-4).
+     *
+     * @param Refusal|null $kind
+     */
+    public static function describe(string $collection, ?string $kind, string $scrubbed): string
+    {
+        if ($kind === null) {
+            return Craft::t('typesense-sync', 'Typesense refused the meaning field: {message}. Nothing was built for "{collection}".', [
+                'message' => rtrim($scrubbed, '. '),
+                'collection' => $collection,
+            ]);
+        }
+
+        $message = Craft::t('typesense-sync', '{sentence}. Nothing was built for "{collection}".', [
+            'sentence' => self::sentence($kind),
+            'collection' => $collection,
+        ]);
+
+        return $scrubbed === '' ? $message : $message . ' ' . Craft::t('typesense-sync', 'Typesense said: {message}', ['message' => $scrubbed]);
+    }
+
+    /**
+     * A failed import line as one message: its error and, when the embedding failed, the
+     * provider's answer (which may quote the key and the input: scrub it).
+     *
+     * @param array<string, mixed> $result
+     */
+    public static function importError(array $result): string
+    {
+        $message = (string)($result['error'] ?? 'unknown error');
+        $embedding = $result['embedding_error'] ?? null;
+
+        if ($embedding !== null) {
+            $message .= ' ' . (is_string($embedding) ? $embedding : (string)json_encode($embedding, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        }
+
+        return $message;
+    }
+
+    // Internals ---------------------------------------------------------------------------------
+
+    private function refusal(string $collection, Throwable $e): SyncException
+    {
+        $keys = Secrets::keys($this->settings());
+        $message = self::describe($collection, self::classifyFailure($e), Secrets::scrubWith($e->getMessage(), $keys));
+        Craft::error($message, TypesenseSync::HANDLE);
+
+        return new SyncException($message, 0, Secrets::causeWith($e, $keys));
+    }
+
+    private function refused(string $collection, string $error): SyncException
+    {
+        $scrubbed = Secrets::scrubWith($error, Secrets::keys($this->settings()));
+        $message = self::describe($collection, self::classify($scrubbed), $scrubbed);
+        Craft::error($message, TypesenseSync::HANDLE);
+
+        return new SyncException($message);
+    }
+
+    /**
+     * Delete the trial collection, logging rather than throwing: a server that stopped answering
+     * cannot be asked, and the next trial takes a fresh name (TN-6).
+     */
+    private function delete(string $name): void
+    {
+        try {
+            $this->client()->collections[$name]->delete();
+        } catch (Throwable $e) {
+            Craft::warning(sprintf('Could not delete the semantic trial collection %s: %s', $name, Secrets::scrub($e->getMessage(), $this->settings())), TypesenseSync::HANDLE);
+        }
+    }
+
+    /**
+     * @throws SyncException when the plugin has no connection.
+     */
+    private function client(): TypesenseClient
+    {
+        return TypesenseSync::getInstance()->client->getClient()
+            ?? throw new SyncException(Craft::t('typesense-sync', 'Typesense is not configured: set a host and an admin API key.'));
+    }
+
+    private function settings(): Settings
+    {
+        return TypesenseSync::getInstance()->targets->getSettings();
+    }
 }

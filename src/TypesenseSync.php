@@ -34,6 +34,7 @@ use webdna\typesensesync\services\Presets;
 use webdna\typesensesync\services\Rules;
 use webdna\typesensesync\services\RulesTransfer;
 use webdna\typesensesync\services\Search;
+use webdna\typesensesync\services\Semantic;
 use webdna\typesensesync\services\Stopwords;
 use webdna\typesensesync\services\Sync;
 use webdna\typesensesync\services\Targets;
@@ -61,6 +62,7 @@ use yii\base\Event;
  * @property-read Insights $insights
  * @property-read Rules $rules
  * @property-read Presets $presets
+ * @property-read Semantic $semantic
  * @property-read Stopwords $stopwords
  * @property-read RulesTransfer $rulesTransfer
  */
@@ -119,6 +121,7 @@ class TypesenseSync extends Plugin
                 'insights' => Insights::class,
                 'rules' => Rules::class,
                 'presets' => Presets::class,
+                'semantic' => Semantic::class,
                 'stopwords' => Stopwords::class,
                 'rulesTransfer' => RulesTransfer::class,
             ],

@@ -16,14 +16,17 @@ use RuntimeException;
 use Typesense\Client as TypesenseClient;
 use webdna\typesensesync\errors\SyncException;
 use webdna\typesensesync\events\IndexDocumentEvent;
+use webdna\typesensesync\helpers\Secrets;
 use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\services\Collections;
+use webdna\typesensesync\services\Semantic;
 use webdna\typesensesync\services\Sync;
 use webdna\typesensesync\tests\fixtures\formatters\DocumentFormatter;
 use webdna\typesensesync\tests\fixtures\formatters\JoiningFormatter;
 use webdna\typesensesync\tests\Support\TestCollections;
 use webdna\typesensesync\TypesenseSync;
 use yii\base\Event;
+use yii\log\Logger;
 
 /**
  * Recreate against the real server and real entries (BR-15): search answers throughout, a save
@@ -145,6 +148,127 @@ class RecreateTest extends Unit
         $this->assertSame($this->prefix . 'people_1', $this->aliasTarget('people'), 'the alias is unchanged');
         $this->assertSame(2, $this->search('people')['found']);
         $this->assertSame($this->prefix . 'posts_1', $this->aliasTarget('posts'), 'no dependant was touched');
+    }
+
+    // Semantic search TS-3, TN-6 (stub embedder) -------------------------------------------------
+
+    /**
+     * TS-3 steps 1-4: a refused provider key stops the recreate before anything is built, in BR-8's
+     * words, with the key masked everywhere, and live search is untouched.
+     */
+    public function testATrialRefusedKeyStopsTheRecreateBeforeAnythingChanges(): void
+    {
+        $this->indexedEntry('people', 'Ada');
+        $wrong = 'sk-wrong-trial-key-' . bin2hex(random_bytes(4));
+        $_SERVER['TS_IT_TRIAL_KEY'] = $wrong;
+        $this->useSettings($this->settings(['semantic' => [
+            'from' => ['title'], 'model' => 'openai/stub-model', 'apiKey' => '$TS_IT_TRIAL_KEY', 'url' => '$TYPESENSE_TEST_EMBEDDER_URL',
+        ]]));
+
+        try {
+            [$e, $chain, $logged] = $this->recreateRefused('people');
+        } finally {
+            unset($_SERVER['TS_IT_TRIAL_KEY']);
+        }
+
+        $this->assertStringStartsWith('The provider refused the key.', $e->getMessage());
+        $this->assertStringContainsString(Secrets::mask($wrong), $e->getMessage(), 'the key is shown masked');
+        $this->assertStringNotContainsString($wrong, $chain);
+        $this->assertStringNotContainsString($wrong, $logged);
+        $this->assertSame([$this->prefix . 'people_1'], $this->physical('people'), 'no new version');
+        $this->assertSame([], $this->trials(), 'no trial collection left');
+        $this->assertSame($this->prefix . 'people_1', $this->aliasTarget('people'), 'the alias is unchanged');
+        $this->assertSame(1, $this->search('people', ['q' => 'Ada'])['found'], 'word search answers as before');
+        $this->assertSame($this->prefix . 'posts_1', $this->aliasTarget('posts'), 'no dependant was touched');
+    }
+
+    /**
+     * TS-3 step 5: an unknown built-in model is named, and nothing changes.
+     */
+    public function testATrialWithAnUnknownModelNamesIt(): void
+    {
+        $this->indexedEntry('people', 'Ada');
+        $this->useSettings($this->settings(['semantic' => ['from' => ['title'], 'model' => 'ts/does-not-exist']]));
+
+        [$e] = $this->recreateRefused('people');
+
+        $this->assertStringStartsWith('The model is not known to the server.', $e->getMessage());
+        $this->assertSame([$this->prefix . 'people_1'], $this->physical('people'));
+        $this->assertSame([], $this->trials());
+    }
+
+    /**
+     * TN-6 and the passing trial: a fresh name each run, a leftover from a killed run never reused
+     * or touched, one validation call and one embedded document, and nothing of its own left.
+     */
+    public function testAPassingTrialEmbedsOneDocumentAndLeavesNothingOfItsOwn(): void
+    {
+        $this->indexedEntry('people', 'Ada');
+        $this->indexedEntry('people', 'Grace');
+        $leftover = $this->prefix . Semantic::TRIAL_NAME . 'killedrun';
+        $this->admin->collections->create(['name' => $leftover, 'fields' => [['name' => 'title', 'type' => 'string']]]);
+        $this->useSettings($this->settings(['semantic' => [
+            'from' => ['title'], 'model' => 'openai/stub-model', 'apiKey' => '$TYPESENSE_TEST_EMBED_KEY', 'url' => '$TYPESENSE_TEST_EMBEDDER_URL',
+        ]]));
+        $this->stub('DELETE', '/_stub/calls');
+
+        $this->plugin->semantic->trial('people');
+
+        $calls = json_decode($this->stub('GET', '/_stub/calls'), true)['calls'];
+        $this->assertCount(2, $calls, 'the server checks the field once, then embeds the one document: ' . json_encode($calls));
+        $this->assertSame([1, 1], array_column($calls, 'n'));
+        $this->assertSame([$leftover], $this->trials(), 'the leftover is neither reused nor deleted');
+        $this->assertSame(2, $this->search('people')['found'], 'the live collection is untouched');
+    }
+
+    /**
+     * @return array{0: SyncException, 1: string, 2: string} The refusal, its whole chain, the log.
+     */
+    private function recreateRefused(string $collection): array
+    {
+        $logger = Craft::getLogger();
+        $capture = new Logger(['flushInterval' => 0]);
+        Craft::setLogger($capture);
+
+        try {
+            $this->plugin->collections->recreate($collection);
+            $this->fail('the trial let a refused meaning field through');
+        } catch (SyncException $e) {
+            $chain = '';
+
+            for ($link = $e; $link !== null; $link = $link->getPrevious()) {
+                $chain .= $link->getMessage() . "\n";
+            }
+        } finally {
+            Craft::setLogger($logger);
+        }
+
+        return [$e, $chain, implode("\n", array_map(static fn(array $m) => (string)$m[0], $capture->messages))];
+    }
+
+    /**
+     * Trial collections on the server under this test's prefix.
+     *
+     * @return string[]
+     */
+    private function trials(): array
+    {
+        return array_values(array_filter(
+            array_map(static fn($c) => (string)$c['name'], (array)$this->admin->collections->retrieve()),
+            fn(string $name) => str_starts_with($name, $this->prefix . Semantic::TRIAL_NAME),
+        ));
+    }
+
+    /**
+     * Call the stub embedder's test switches.
+     */
+    private function stub(string $method, string $path): string
+    {
+        $url = rtrim((string)getenv('TYPESENSE_TEST_EMBEDDER_URL'), '/') . $path;
+        $body = file_get_contents($url, false, stream_context_create(['http' => ['method' => $method]]));
+        $this->assertNotFalse($body, "$method $url");
+
+        return $body;
     }
 
     public function testABuildThatMakesNothingIsNotSwappedOverALiveVersion(): void

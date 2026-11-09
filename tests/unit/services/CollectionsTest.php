@@ -8,6 +8,7 @@ use webdna\typesensesync\errors\SyncException;
 use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\services\Client;
 use webdna\typesensesync\services\Collections;
+use webdna\typesensesync\services\Semantic;
 use webdna\typesensesync\tests\fixtures\formatters\BackReferencingFormatter;
 use webdna\typesensesync\tests\fixtures\formatters\ConflictingFormatter;
 use webdna\typesensesync\tests\fixtures\formatters\EventsFormatter;
@@ -29,10 +30,13 @@ class CollectionsTest extends Unit
 
     private MockedClient $http;
 
+    private Semantic $originalSemantic;
+
     protected function _before(): void
     {
         $this->plugin = TypesenseSync::getInstance();
         $this->originalClient = $this->plugin->client;
+        $this->originalSemantic = $this->plugin->semantic;
         $this->useSettings($this->settings());
     }
 
@@ -41,6 +45,7 @@ class CollectionsTest extends Unit
         unset($_SERVER['TS_UNIT_EMBED_KEY']);
         $this->plugin->targets->setSettings(null);
         $this->plugin->set('client', $this->originalClient);
+        $this->plugin->set('semantic', $this->originalSemantic);
     }
 
     // Desired schema ----------------------------------------------------------------------------
@@ -248,6 +253,7 @@ class CollectionsTest extends Unit
 
     public function testACreatesPayloadNeverCarriesTheProviderKeyButTheServerGetsIt(): void
     {
+        $this->withoutTrial();
         $_SERVER['TS_UNIT_EMBED_KEY'] = 'sk-unit-secret-1234';
         $this->useSettings($this->settings(['semantic' => $this->providerSemantic()]));
 
@@ -275,6 +281,7 @@ class CollectionsTest extends Unit
      */
     public function testARefusedCreateThatEchoesTheProviderKeyIsScrubbed(): void
     {
+        $this->withoutTrial();
         $_SERVER['TS_UNIT_EMBED_KEY'] = 'sk-unit-secret-1234';
         $this->useSettings($this->settings(['semantic' => $this->providerSemantic()]));
 
@@ -687,6 +694,19 @@ class CollectionsTest extends Unit
     }
 
     // Helpers -----------------------------------------------------------------------------------
+
+    /**
+     * The trial (BR-8) has its own tests; here the create itself is under test, and the trial's
+     * source-element query has no database to run against.
+     */
+    private function withoutTrial(): void
+    {
+        $this->plugin->set('semantic', new class() extends Semantic {
+            public function trial(string $collection): void
+            {
+            }
+        });
+    }
 
     /**
      * The provider declaration retrievedEmbedding() was read back from.

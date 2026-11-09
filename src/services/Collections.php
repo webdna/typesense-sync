@@ -387,6 +387,9 @@ class Collections extends Component
                 ]));
             }
 
+            // Semantic BR-8: a refused key or model stops the run before anything is made.
+            $this->semantic()->trial($collection);
+
             // 30.0 refuses a version linking a set that does not exist.
             $this->rulesService()->ensureSets($collection);
 
@@ -628,6 +631,12 @@ class Collections extends Component
         $builds = [];
         // Live name => the new physical version, for the references of the collections after it.
         $versions = [];
+
+        // Semantic BR-8: every meaning field in the run is tried before any version is built, so
+        // a refusal leaves nothing to clean up. A trial cleans up after itself.
+        foreach ($plan as $handle) {
+            $this->semantic()->trial($handle);
+        }
 
         try {
             foreach ($plan as $handle) {
@@ -1106,6 +1115,11 @@ class Collections extends Component
     private function rulesService(): Rules
     {
         return TypesenseSync::getInstance()->rules;
+    }
+
+    private function semantic(): Semantic
+    {
+        return TypesenseSync::getInstance()->semantic;
     }
 
     private function sync(): Sync
