@@ -49,6 +49,7 @@ class SyncTest extends Unit
 
     protected function _after(): void
     {
+        unset($_SERVER['TS_SYNC_EMBED_KEY']);
         $this->plugin->targets->setSettings(null);
         $this->plugin->set('client', $this->originalClient);
         foreach ([Sync::EVENT_BEFORE_INDEX_DOCUMENT, Sync::EVENT_AFTER_SYNC, Sync::EVENT_AFTER_DELETE_DOCUMENT] as $name) {
@@ -241,6 +242,46 @@ class SyncTest extends Unit
         $this->assertStringContainsString('document b', $logged[0]);
     }
 
+    /**
+     * TN-5, BR-13: a document whose embedding failed comes back inside a 200 with the provider's
+     * message and the request; its reason and log line carry the key masked.
+     */
+    public function testAFailedEmbeddingLineIsScrubbed(): void
+    {
+        $this->useSemanticSettings();
+        $this->respond(new Response(200, [], implode("\n", [
+            '{"success":true}',
+            (string)json_encode(['success' => false, 'code' => 400, 'error' => 'OpenAI API error: Incorrect API key provided: sk-sync-secret-5678', 'embedding_error' => ['error' => 'Incorrect API key provided: sk-sync-secret-5678', 'request' => ['url' => 'http://embedder:8000/v1/embeddings']], 'document' => '{}']),
+        ])));
+
+        $result = null;
+        $logged = $this->logged(function() use (&$result) {
+            $result = $this->sync()->import('content', [['id' => 'a'], ['id' => 'b']]);
+        });
+
+        $this->assertSame(['b' => 'OpenAI API error: Incorrect API key provided: ••••5678'], $result['rejected']);
+        $this->assertStringNotContainsString('sk-sync-secret-5678', implode("\n", $logged));
+    }
+
+    public function testAFailedImportThatEchoesTheKeyIsScrubbedThroughItsChain(): void
+    {
+        $this->useSemanticSettings();
+        $this->respond(new Response(400, [], '{"message":"OpenAI API error: Incorrect API key provided: sk-sync-secret-5678"}'));
+
+        $logged = $this->logged(function() {
+            try {
+                $this->sync()->import('content', [['id' => 'a']]);
+                $this->fail('A refused import throws.');
+            } catch (SyncException $e) {
+                $this->assertStringContainsString('••••5678', $e->getMessage());
+                $this->assertStringNotContainsString('sk-sync-secret-5678', $e->getMessage());
+                $this->assertNull($e->getPrevious(), 'the raw refusal is not kept as the cause');
+            }
+        });
+
+        $this->assertStringNotContainsString('sk-sync-secret-5678', implode("\n", $logged));
+    }
+
     public function testARejectedSingleDocumentIsNotRetried(): void
     {
         $this->respond(new Response(200, [], '{"success":false,"error":"Bad field."}'));
@@ -403,6 +444,14 @@ class SyncTest extends Unit
     /**
      * Resolve against these settings and answer HTTP from a fresh queue.
      */
+    private function useSemanticSettings(): void
+    {
+        $_SERVER['TS_SYNC_EMBED_KEY'] = 'sk-sync-secret-5678';
+        $this->useSettings($this->settings(['semantic' => [
+            'from' => ['title'], 'model' => 'openai/text-embedding-3-small', 'apiKey' => '$TS_SYNC_EMBED_KEY', 'url' => 'http://embedder:8000',
+        ]]));
+    }
+
     private function useSettings(Settings $settings): void
     {
         $this->plugin->targets->setSettings($settings);

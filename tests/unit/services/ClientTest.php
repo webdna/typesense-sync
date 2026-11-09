@@ -118,6 +118,25 @@ class ClientTest extends Unit
         $this->assertSame(['Authentication failed: the server refused the admin API key.'], $result['problems']);
     }
 
+    /**
+     * TN-5: whatever the server answers is scrubbed of every provider key before it is shown.
+     */
+    public function testAnErrorEchoingAProviderKeyIsScrubbed(): void
+    {
+        $_SERVER['TS_CLIENT_EMBED_KEY'] = 'sk-client-secret-4321';
+
+        try {
+            $service = new MockedClient([$this->json(['message' => 'Bad key sk-client-secret-4321'], 400)]);
+            $result = $service->testConnection($this->settings(['collections' => ['content' => ['semantic' => [
+                'from' => ['title'], 'model' => 'openai/text-embedding-3-small', 'apiKey' => '$TS_CLIENT_EMBED_KEY',
+            ]]]]));
+        } finally {
+            unset($_SERVER['TS_CLIENT_EMBED_KEY']);
+        }
+
+        $this->assertSame(['The server answered with an error: Bad key ••••4321'], $result['problems']);
+    }
+
     public function testAnOldServerIsRefusedWithItsVersion(): void
     {
         $service = new MockedClient([$this->json(['version' => '29.1'])]);

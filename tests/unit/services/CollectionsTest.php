@@ -255,7 +255,7 @@ class CollectionsTest extends Unit
         $dryRun = $this->collections()->apply('content', true);
 
         $this->assertStringNotContainsString('sk-unit-secret-1234', (string)json_encode($dryRun), 'apply --dry-run prints this payload (BR-4)');
-        $this->assertSame('***', $this->byName($dryRun['payload']['fields'])['embedding']['embed']['model_config']['api_key']);
+        $this->assertSame('••••1234', $this->byName($dryRun['payload']['fields'])['embedding']['embed']['model_config']['api_key'], 'masked as the admin key is');
 
         $this->http->history = [];
         $this->respond($this->notFound(), $this->json([]));
@@ -267,6 +267,49 @@ class CollectionsTest extends Unit
         $this->assertStringNotContainsString('sk-unit-secret-1234', (string)json_encode($created));
         $sent = $this->byName($this->sent(4)['fields']);
         $this->assertSame('sk-unit-secret-1234', $sent['embedding']['embed']['model_config']['api_key'], 'the server needs the real key');
+    }
+
+    /**
+     * TN-5: a refused create quotes the provider's message, key and all (P1); the exception, its
+     * chain and the log line carry it masked.
+     */
+    public function testARefusedCreateThatEchoesTheProviderKeyIsScrubbed(): void
+    {
+        $_SERVER['TS_UNIT_EMBED_KEY'] = 'sk-unit-secret-1234';
+        $this->useSettings($this->settings(['semantic' => $this->providerSemantic()]));
+
+        $this->respond($this->notFound(), $this->json([]));
+        $this->respond($this->json(['name' => 'test_content_rules', 'items' => []]), $this->json(['items' => []]));
+        $this->respond(new Response(400, [], (string)json_encode(['message' => 'OpenAI API error: Incorrect API key provided: sk-unit-secret-1234. You can find your API key at https://platform.openai.com/account/api-keys.'])));
+
+        try {
+            $this->collections()->apply('content');
+            $this->fail('A refused create throws.');
+        } catch (SyncException $e) {
+            $chain = '';
+
+            for ($link = $e; $link !== null; $link = $link->getPrevious()) {
+                $chain .= $link->getMessage() . "\n";
+            }
+
+            $this->assertStringNotContainsString('sk-unit-secret-1234', $chain, 'a failed queue job logs the whole chain');
+            $this->assertStringContainsString('Incorrect API key provided: ••••1234.', $e->getMessage());
+            $this->assertStringContainsString('Could not create', $e->getMessage());
+        }
+    }
+
+    public function testAFailureWithoutTheKeyKeepsItsCause(): void
+    {
+        $_SERVER['TS_UNIT_EMBED_KEY'] = 'sk-unit-secret-1234';
+        $this->useSettings($this->settings(['semantic' => $this->providerSemantic()]));
+        $this->respond(new Response(500, [], '{"message":"Internal error."}'));
+
+        try {
+            $this->collections()->diff('content');
+            $this->fail('An unreadable alias throws.');
+        } catch (SyncException $e) {
+            $this->assertNotNull($e->getPrevious(), 'nothing to hide, so the cause stays for debugging');
+        }
     }
 
     public function testApplyRefusesWhenTheLiveNameIsARealCollection(): void

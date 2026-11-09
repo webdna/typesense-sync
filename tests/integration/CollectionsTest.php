@@ -3,7 +3,10 @@
 namespace webdna\typesensesync\tests\integration;
 
 use Codeception\Test\Unit;
+use Craft;
 use Typesense\Client as TypesenseClient;
+use webdna\typesensesync\errors\SyncException;
+use webdna\typesensesync\helpers\Secrets;
 use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\services\Collections;
 use webdna\typesensesync\tests\fixtures\formatters\DocumentFormatter;
@@ -12,6 +15,7 @@ use webdna\typesensesync\tests\fixtures\formatters\ReferencingFormatter;
 use webdna\typesensesync\tests\fixtures\formatters\WiderFormatter;
 use webdna\typesensesync\tests\Support\TestCollections;
 use webdna\typesensesync\TypesenseSync;
+use yii\log\Logger;
 
 /**
  * Apply against the real server (BR-3, BR-16): what it creates, that what it created then reads
@@ -141,6 +145,47 @@ class CollectionsTest extends Unit
         $diff = $this->collections()->diff('content');
         $this->assertTrue($diff['upToDate'], 'no phantom difference: ' . json_encode($diff));
         $this->assertSame(Collections::ACTION_NONE, $this->collections()->apply('content')['action']);
+    }
+
+    /**
+     * BR-4, TN-5 on the real server: a refused key comes back from 30.0 quoting the provider's
+     * answer (the stub echoes the key, as OpenAI does); the exception, its chain and the log carry
+     * it masked, and nothing is left behind.
+     */
+    public function testARefusedProviderKeyIsScrubbedFromTheRefusal(): void
+    {
+        $wrong = 'sk-wrong-integration-key-' . bin2hex(random_bytes(4));
+        $_SERVER['TS_IT_WRONG_EMBED_KEY'] = $wrong;
+        $this->useSettings($this->settings(['semantic' => [
+            'from' => ['title'], 'model' => 'openai/stub-model', 'apiKey' => '$TS_IT_WRONG_EMBED_KEY', 'url' => '$TYPESENSE_TEST_EMBEDDER_URL',
+        ]], [$this->source(NewsFormatter::class)]));
+
+        $logger = Craft::getLogger();
+        $capture = new Logger(['flushInterval' => 0]);
+        Craft::setLogger($capture);
+
+        try {
+            $this->collections()->apply('content');
+            $this->fail('A refused key fails the create.');
+        } catch (SyncException $e) {
+            $chain = '';
+
+            for ($link = $e; $link !== null; $link = $link->getPrevious()) {
+                $chain .= $link->getMessage() . "\n";
+            }
+        } finally {
+            Craft::setLogger($logger);
+            unset($_SERVER['TS_IT_WRONG_EMBED_KEY']);
+        }
+
+        $logged = implode("\n", array_map(static fn(array $m) => (string)$m[0], $capture->messages));
+        $this->assertStringContainsString(Secrets::mask($wrong), $e->getMessage(), 'the refusal quoted the key: ' . $e->getMessage());
+        $this->assertStringNotContainsString($wrong, $chain);
+        $this->assertStringNotContainsString($wrong, $logged);
+        $this->assertSame([], array_values(array_filter(
+            array_column($this->admin->collections->retrieve(), 'name'),
+            fn(string $name) => str_starts_with($name, $this->prefix),
+        )), 'nothing was created');
     }
 
     /**

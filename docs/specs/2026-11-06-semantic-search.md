@@ -471,8 +471,30 @@ and 4 are independent and may run in either order.
       removing alters). Mutations caught: comparing `api_key` (5 fail), no "added" reason (2),
       `normalise()` ignoring `embed` (5). composer check green on 8.2 + 8.4 (unit 353, integration
       232), Commerce 7.
-- [ ] **2.3 The scrubber** - new `src/helpers/Secrets.php`, wired into `Collections::failure()`, `Client::describeFailure()`, the console dry-run printers
+- [x] **2.3 The scrubber** - new `src/helpers/Secrets.php`, wired into `Collections::failure()`, `Client::describeFailure()`, the console dry-run printers
       Rules: BR-4 - Verify: TN-5, TS-3 step 4
+      *As built (9 Nov 2026):* `Secrets::keys(Settings)` is every collection's resolved `semantic`
+      key, longest first, and never throws. `mask()` is `••••` + the last four characters (none for a key of
+      four or fewer). `scrub()` / `scrubArray()` replace four forms of each key: as sent, JSON-escaped,
+      URL-encoded, and **the server's masked read-back** (first five characters, then stars, which
+      gives away five characters and the length). `strtr()` replaces a key that contains another
+      whole. Wired at the **sources**, so every sink downstream (utility rows, `UtilityController`,
+      the console, queue jobs) gets clean text: `Collections::failure()`, `Sync::failure()`, each
+      rejected-document reason in `Sync::import()` (the `embedding_error` line, BR-13), and
+      `Client::describeFailure()`. The dry-run printer scrubs as a second lock, and `maskedPayload()`
+      now uses `mask()` instead of `***`. **A cause holding a key is dropped** (`causeWith()`): a
+      failed queue job logs the whole exception chain, so the raw Typesense refusal kept as
+      `previous` would print what the message hid; a cause without a key stays, for debugging.
+      **Decided: Rules, Presets, Stopwords and Analytics `failure()` are not scrubbed.** Their
+      endpoints are never sent a provider key, so their messages cannot echo one. TS-3 step 4 is
+      proved now for the create path: integration `CollectionsTest` sends a wrong key on 30.0 through
+      the stub, whose 401 quotes it, and finds it masked in the message and absent from the chain
+      and the log, with nothing left behind. The trial (3.1) inherits this through `failure()`.
+      Tests: unit `SecretsTest` (10), plus 2 in `CollectionsTest`, 2 in `SyncTest` and 1 in
+      `ClientTest`; 1 integration. Mutations caught: an unscrubbed failure message, a kept cause,
+      an unscrubbed rejected line, an unscrubbed connection message (1 failure each). composer check
+      green on 8.2 + 8.4 (unit 369, integration 233), Commerce 7. The README's server-log sentence
+      (BR-4) is phase 6's.
 - [ ] **3.1 The trial** - new `src/services/Semantic.php` (`trial()`), called from `apply()`, `recreate()`, `setup`
       Rules: BR-8 - Verify: TS-3, TN-6, TN-12, TN-15
 - [ ] **3.2 Apply and recreate for meaning** - `src/services/Collections.php`, `src/services/Sync.php` (import batch and timeout)

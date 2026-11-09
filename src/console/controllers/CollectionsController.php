@@ -7,10 +7,12 @@ use craft\helpers\Console;
 use craft\helpers\Json;
 use Throwable;
 use webdna\typesensesync\console\Controller;
+use webdna\typesensesync\helpers\Secrets;
 use webdna\typesensesync\services\Collections;
 use webdna\typesensesync\services\Presets;
 use webdna\typesensesync\services\Rules;
 use webdna\typesensesync\services\Stopwords;
+use webdna\typesensesync\TypesenseSync;
 use yii\console\ExitCode;
 
 /**
@@ -412,7 +414,9 @@ class CollectionsController extends Controller
         $this->stdout($result['message'] . "\n", $quiet ? Console::FG_GREY : Console::FG_GREEN);
 
         if ($this->dryRun && $result['payload'] !== null) {
-            $this->stdout(Json::encode($result['payload'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n", Console::FG_GREY);
+            // The result's payload already masks the provider key; the scrubber is the second
+            // lock, since this lands in deploy logs (BR-4).
+            $this->stdout(Secrets::scrub(Json::encode($result['payload'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), TypesenseSync::getInstance()->targets->getSettings()) . "\n", Console::FG_GREY);
         }
 
         if (!$this->dryRun && $result['reindex']) {

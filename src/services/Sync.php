@@ -20,6 +20,7 @@ use webdna\typesensesync\events\SyncEvent;
 use webdna\typesensesync\formatters\BaseFormatter;
 use webdna\typesensesync\formatters\FormatterInterface;
 use webdna\typesensesync\helpers\Commerce;
+use webdna\typesensesync\helpers\Secrets;
 use webdna\typesensesync\jobs\DeleteElement;
 use webdna\typesensesync\jobs\SyncElement;
 use webdna\typesensesync\models\ResolvedTarget;
@@ -319,11 +320,15 @@ class Sync extends Component
         // import() reports each document's failure in its result rather than throwing, so a
         // partial failure is silent unless every line is read.
         $rejected = [];
+        $keys = null;
 
         foreach ((array)$results as $index => $result) {
             if (is_array($result) && ($result['success'] ?? true) === false) {
                 $id = (string)($documents[$index]['id'] ?? $index);
-                $rejected[$id] = (string)($result['error'] ?? 'unknown error');
+                // A failed embedding's line carries the provider's message, which may quote the
+                // key (BR-4, BR-13); every reason is scrubbed before it is logged or reported.
+                $keys ??= Secrets::keys($this->settings());
+                $rejected[$id] = Secrets::scrubWith((string)($result['error'] ?? 'unknown error'), $keys);
 
                 Craft::error(sprintf('Typesense rejected document %s for "%s": %s', $id, $name, $rejected[$id]), TypesenseSync::HANDLE);
             }
@@ -778,10 +783,13 @@ class Sync extends Component
      */
     private function failure(string $what, Throwable $e): SyncException
     {
-        $message = sprintf('%s: %s', $what, $e->getMessage());
+        // Scrubbed (BR-4): an import into a meaning collection can fail with the provider's
+        // message, key and all; the queue logs the whole chain, so a cause holding it is dropped.
+        $keys = Secrets::keys($this->settings());
+        $message = Secrets::scrubWith(sprintf('%s: %s', $what, $e->getMessage()), $keys);
         Craft::error($message, TypesenseSync::HANDLE);
 
-        return new SyncException($message, 0, $e);
+        return new SyncException($message, 0, Secrets::causeWith($e, $keys));
     }
 
     /**

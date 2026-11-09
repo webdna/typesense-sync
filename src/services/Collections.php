@@ -12,6 +12,7 @@ use Typesense\Client as TypesenseClient;
 use Typesense\Exceptions\ObjectNotFound;
 use webdna\typesensesync\errors\SyncException;
 use webdna\typesensesync\formatters\SchemaContext;
+use webdna\typesensesync\helpers\Secrets;
 use webdna\typesensesync\models\CollectionConfig;
 use webdna\typesensesync\models\SemanticConfig;
 use webdna\typesensesync\models\Settings;
@@ -1034,7 +1035,7 @@ class Collections extends Component
     }
 
     /**
-     * A schema or alter payload with every meaning field's provider key replaced by `***`, so
+     * A schema or alter payload with every meaning field's provider key masked (`Secrets::mask()`), so
      * what a result carries (and `apply --dry-run` prints) never holds the key (BR-4). The request
      * sent to Typesense is built separately and keeps the real one.
      *
@@ -1049,7 +1050,7 @@ class Collections extends Component
 
         foreach ($payload['fields'] as $i => $field) {
             if (is_array($field) && isset($field['embed']['model_config']['api_key'])) {
-                $payload['fields'][$i]['embed']['model_config']['api_key'] = '***';
+                $payload['fields'][$i]['embed']['model_config']['api_key'] = Secrets::mask((string)$field['embed']['model_config']['api_key']);
             }
         }
 
@@ -1089,12 +1090,17 @@ class Collections extends Component
             ?? throw new SyncException(Craft::t('typesense-sync', 'Typesense is not configured: set a host and an admin API key.'));
     }
 
+    /**
+     * Log a failed call and wrap it, scrubbed: a refused create or alter quotes the provider's
+     * message, which may hold the whole key (BR-4).
+     */
     private function failure(string $what, Throwable $e): SyncException
     {
-        $message = sprintf('%s: %s', $what, $e->getMessage());
+        $keys = Secrets::keys($this->settings());
+        $message = Secrets::scrubWith(sprintf('%s: %s', $what, $e->getMessage()), $keys);
         Craft::error($message, TypesenseSync::HANDLE);
 
-        return new SyncException($message, 0, $e);
+        return new SyncException($message, 0, Secrets::causeWith($e, $keys));
     }
 
     private function rulesService(): Rules

@@ -8,6 +8,7 @@ use Throwable;
 use Typesense\Client as TypesenseClient;
 use Typesense\Exceptions\RequestUnauthorized;
 use Typesense\Exceptions\TypesenseClientError;
+use webdna\typesensesync\helpers\Secrets;
 use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\TypesenseSync;
 use yii\base\Component;
@@ -366,6 +367,7 @@ class Client extends Component
             ]),
         };
 
+        $message = Secrets::scrub($message, $settings);
         Craft::warning('Connection test: ' . $message, TypesenseSync::HANDLE);
 
         return $message;
