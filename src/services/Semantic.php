@@ -37,6 +37,19 @@ class Semantic extends Component
     public const TRIAL_NAME = 'semantic_trial_';
 
     /**
+     * The most documents one import into a collection with a meaning field carries (BR-13). P1
+     * measured 2.5-6 s per batch of 50 documents of about 200 words on a built-in model on CPU.
+     */
+    public const IMPORT_BATCH = 50;
+
+    /**
+     * Seconds one import into a collection with a meaning field may take (BR-13): a twentyfold
+     * margin over P1's slowest batch. Set on the Guzzle request, never `connection_timeout_seconds`,
+     * which typesense-php 6 ignores.
+     */
+    public const IMPORT_TIMEOUT = 120;
+
+    /**
      * BR-8's five refusals, as sentence() takes them.
      */
     public const REFUSED_KEY = 'key';
@@ -97,7 +110,8 @@ class Semantic extends Component
             }
 
             try {
-                $results = $client->collections[$name]->documents->import([self::trialDocument($document, $config->semantic)], ['action' => 'create']);
+                // An import into a meaning field waits as long as any other (BR-13).
+                $results = $this->importClient()->collections[$name]->documents->import([self::trialDocument($document, $config->semantic)], ['action' => 'create']);
             } catch (Throwable $e) {
                 throw $this->refusal($collection, $e);
             }
@@ -309,6 +323,15 @@ class Semantic extends Component
     private function client(): TypesenseClient
     {
         return TypesenseSync::getInstance()->client->getClient()
+            ?? throw new SyncException(Craft::t('typesense-sync', 'Typesense is not configured: set a host and an admin API key.'));
+    }
+
+    /**
+     * @throws SyncException when the plugin has no connection.
+     */
+    private function importClient(): TypesenseClient
+    {
+        return TypesenseSync::getInstance()->client->getImportClient()
             ?? throw new SyncException(Craft::t('typesense-sync', 'Typesense is not configured: set a host and an admin API key.'));
     }
 

@@ -306,6 +306,10 @@ an OpenAI-compatible stub that logged every call, built-in route on `ts/all-Mini
   documents that embedded stay. Typesense batches remote calls itself (200 inputs by default) and
   honours the import parameters `remote_embedding_batch_size`, `remote_embedding_timeout_ms` and
   `remote_embedding_num_tries`.
+- **A client timing out an import does not stop it** (semantic search 3.2, TN-7, 9 Nov 2026): the
+  server goes on embedding the batch, and a delete of that collection waits behind it. A cleanup
+  delete on the ordinary request timeout then times out and leaves the version behind, so delete a
+  meaning collection's unfinished version through the import client (120 s).
 - **The built-in model memory check reads the whole host, never a container's limit** (P1 e). It
   refuses (400 "Memory required to load the model exceeds free memory available.") when *used RAM +
   used swap* (`sysinfo()`, less jemalloc's unused reserve) + 1.15 × the model file reaches total RAM

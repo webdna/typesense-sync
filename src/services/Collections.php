@@ -647,7 +647,7 @@ class Collections extends Component
         } catch (SyncException|InvalidConfigException $e) {
             // No alias has moved, so every version this run made can go.
             foreach ($builds as $build) {
-                $this->deleteQuietly($build['to']);
+                $this->deleteQuietly($build['to'], $build['collection']);
             }
 
             if ($builds !== []) {
@@ -762,7 +762,7 @@ class Collections extends Component
                 throw new SyncException(Craft::t('typesense-sync', 'the build made no documents, while {name} holds {count}', ['name' => $previous, 'count' => $liveDocuments]));
             }
         } catch (Throwable $e) {
-            $this->deleteQuietly($name);
+            $this->deleteQuietly($name, $collection);
 
             throw $this->failure(Craft::t('typesense-sync', 'Could not build "{collection}"; {name} was deleted and {alias} still serves {previous}', ['collection' => $collection, 'name' => $name, 'alias' => $alias, 'previous' => $previous ?? Craft::t('typesense-sync', 'nothing')]), $e);
         }
@@ -780,11 +780,18 @@ class Collections extends Component
 
     /**
      * Delete a collection this run made, logging rather than throwing if it cannot be.
+     *
+     * A meaning collection's version is deleted through the import client (semantic search spec
+     * BR-13, TN-7): when its batch timed out, the server is still embedding that batch, and the
+     * delete waits behind it, longer than the settings' request timeout allows.
      */
-    private function deleteQuietly(string $name): void
+    private function deleteQuietly(string $name, string $collection): void
     {
+        $plugin = TypesenseSync::getInstance();
+        $meaning = $plugin->targets->getSettings()->getCollectionConfig($collection)?->semantic !== null;
+
         try {
-            $this->client()->collections[$name]->delete();
+            (($meaning ? $plugin->client->getImportClient() : null) ?? $this->client())->collections[$name]->delete();
         } catch (Throwable $e) {
             Craft::warning(sprintf('Could not delete the unfinished %s: %s', $name, $e->getMessage()), TypesenseSync::HANDLE);
         }

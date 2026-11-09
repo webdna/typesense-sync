@@ -17,6 +17,7 @@ use webdna\typesensesync\jobs\DeleteElement;
 use webdna\typesensesync\jobs\SyncElement;
 use webdna\typesensesync\models\Settings;
 use webdna\typesensesync\services\Client;
+use webdna\typesensesync\services\Semantic;
 use webdna\typesensesync\services\Sync;
 use webdna\typesensesync\tests\fixtures\elements\TestEntry;
 use webdna\typesensesync\tests\fixtures\formatters\DocumentFormatter;
@@ -280,6 +281,42 @@ class SyncTest extends Unit
         });
 
         $this->assertStringNotContainsString('sk-sync-secret-5678', implode("\n", $logged));
+    }
+
+    /**
+     * Semantic search BR-13: an import into a meaning collection goes through the import client
+     * (120 s), sends none of the remote_embedding_* parameters, and a plain one does not.
+     */
+    public function testAMeaningCollectionImportsThroughTheLongerClient(): void
+    {
+        $this->respond(new Response(200, [], '{"success":true}'));
+        $this->sync()->import('content', [['id' => 'a']]);
+        $this->assertCount(1, $this->http->guzzleConfigs, 'a word-only import uses the main client');
+
+        $this->useSemanticSettings();
+        $this->respond(new Response(200, [], '{"success":true}'));
+        $this->sync()->import('content', [['id' => 'a']]);
+
+        $this->assertSame(Semantic::IMPORT_TIMEOUT, end($this->http->guzzleConfigs)['timeout']);
+        $this->assertSame(['POST /collections/test_content/documents/import'], $this->paths());
+        $this->assertStringNotContainsString('remote_embedding', $this->http->history[0]['request']->getUri()->getQuery(), 'Typesense\'s defaults stand');
+    }
+
+    /**
+     * Semantic search BR-13: a meaning collection's reindex batches carry at most 50 documents;
+     * a smaller batch size stands, and a word-only collection keeps its own.
+     */
+    public function testAMeaningCollectionReindexesInBatchesOfAtMostFifty(): void
+    {
+        $this->useSettings($this->settings(values: ['batchSize' => 100]));
+        $this->assertSame(100, $this->sync()->batchSize('content'));
+
+        $semantic = ['semantic' => ['from' => ['title'], 'model' => 'ts/all-MiniLM-L12-v2']];
+        $this->useSettings($this->settings($semantic, values: ['batchSize' => 100]));
+        $this->assertSame(Semantic::IMPORT_BATCH, $this->sync()->batchSize('content'));
+
+        $this->useSettings($this->settings($semantic, values: ['batchSize' => 20]));
+        $this->assertSame(20, $this->sync()->batchSize('content'));
     }
 
     public function testARejectedSingleDocumentIsNotRetried(): void

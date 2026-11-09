@@ -75,9 +75,199 @@ class RecreateTest extends Unit
         Event::off(Sync::class, Sync::EVENT_BEFORE_INDEX_DOCUMENT);
         JoiningFormatter::$authorId = '';
 
+        if ($this->stubTouched) {
+            $this->stub('DELETE', '/_stub/config');
+        }
+
+        $this->plugin->client->importTimeout = Semantic::IMPORT_TIMEOUT;
         TestCollections::deleteAll($this->admin, $this->prefix);
         $this->plugin->targets->setSettings(null);
         $this->plugin->client->setClient(null);
+    }
+
+    // Semantic search 3.2: TS-1, TS-4 steps 1-3, TN-7, TN-9, TN-11 (stub embedder) ---------------
+
+    /**
+     * TS-1 steps 1-3 and 6, TN-9, TN-11: switching meaning on for a collection another joins into
+     * is reported as a rebuild and never altered; the rebuild takes the dependant with it, keeps
+     * the join, the linked sets and the counters, embeds every document, and leaves the
+     * declaration up to date.
+     */
+    public function testSwitchingMeaningOnRebuildsAndKeepsJoinsSetsAndCounters(): void
+    {
+        $counted = ['schema' => [['name' => 'popularity', 'type' => 'int32', 'optional' => true]], 'counters' => ['popularity']];
+        $this->useSettings($this->settings($counted));
+        $this->assertSame(Collections::ACTION_ALTER, $this->plugin->collections->apply('people')['action']);
+
+        $author = $this->indexedEntry('people', 'Ada');
+        JoiningFormatter::$authorId = (string)$author->id;
+        $this->indexedEntry('posts', 'On engines');
+        $this->admin->collections[$this->prefix . 'people']->documents[(string)$author->id]->update(['popularity' => 5]);
+        $this->assertSame('Ada', $this->joinedAuthor(), 'step 1: the join works');
+        $sets = $this->admin->collections[$this->prefix . 'people_1']->retrieve()['synonym_sets'] ?? null;
+        $this->assertNotEmpty($sets, 'the collection links its own synonym set');
+
+        // Step 2: switched on, it is a rebuild, and a dry run alters nothing.
+        $this->useSettings($this->settings($counted + ['semantic' => self::STUB_SEMANTIC]));
+        $diff = $this->plugin->collections->diff('people');
+        $this->assertTrue($diff['needsRecreate']);
+        $this->assertContains('meaning field added', $diff['recreateReasons']);
+        $this->assertSame(Collections::ACTION_NEEDS_RECREATE, $this->plugin->collections->apply('people', true)['action']);
+        $this->assertSame(Collections::ACTION_NEEDS_RECREATE, $this->plugin->collections->apply('people')['action'], 'never an alter (BR-6)');
+        $this->assertNull($this->embeddingField('people_1'), 'nothing altered');
+
+        // Step 3: the rebuild (BR-14, TN-9).
+        $this->stub('DELETE', '/_stub/calls');
+        $result = $this->plugin->collections->recreate('people');
+
+        $this->assertSame(['people', 'posts'], array_column($result, 'collection'), 'the dependant is rebuilt in the same run');
+        $this->assertSame([$this->prefix . 'people_2'], $this->physical('people'));
+        $this->assertSame([$this->prefix . 'posts_2'], $this->physical('posts'));
+        $this->assertSame('Ada', $this->joinedAuthor(), 'the join still resolves');
+        $this->assertNotNull($this->embeddingField('people_2'));
+        $this->assertSame($sets, $this->admin->collections[$this->prefix . 'people_2']->retrieve()['synonym_sets'] ?? null, 'sets still linked');
+
+        $stored = $this->admin->collections[$this->prefix . 'people_2']->documents[(string)$author->id]->retrieve();
+        $this->assertSame(5, $stored['popularity'] ?? null, 'the counter survives (TN-11)');
+        $this->assertNotEmpty($stored['embedding'] ?? null, 'the document was embedded');
+        $this->assertNotEmpty(json_decode($this->stub('GET', '/_stub/calls'), true)['calls'], 'through the provider');
+
+        // Step 6: nothing left to do.
+        $this->assertTrue($this->plugin->collections->diff('people')['upToDate']);
+        $this->assertTrue($this->plugin->collections->diff('posts')['upToDate']);
+        $this->assertSame(Collections::ACTION_NONE, $this->plugin->collections->apply('people')['action']);
+    }
+
+    /**
+     * TS-4 steps 1-3: a changed `from` order is a rebuild, a changed weight is nothing, and
+     * switching meaning off drops the field in place.
+     */
+    public function testChangingAndSwitchingMeaningOff(): void
+    {
+        $this->indexedEntry('people', 'Ada');
+        $semantic = ['from' => ['title', 'keywords']] + self::STUB_SEMANTIC;
+        $this->useSettings($this->settings(['semantic' => $semantic]));
+        $this->plugin->collections->recreate('people');
+        $this->assertTrue($this->plugin->collections->diff('people')['upToDate']);
+
+        // Step 1.
+        $this->useSettings($this->settings(['semantic' => ['from' => ['keywords', 'title']] + $semantic]));
+        $diff = $this->plugin->collections->diff('people');
+        $this->assertTrue($diff['needsRecreate']);
+        $this->assertSame(['meaning settings changed (from)'], $diff['recreateReasons']);
+        $this->assertSame(Collections::ACTION_NEEDS_RECREATE, $this->plugin->collections->apply('people')['action']);
+
+        // Step 2.
+        $this->useSettings($this->settings(['semantic' => ['weight' => 0.7] + $semantic]));
+        $this->assertTrue($this->plugin->collections->diff('people')['upToDate'], 'weight never touches the schema');
+        $this->assertSame(Collections::ACTION_NONE, $this->plugin->collections->apply('people')['action']);
+
+        // Step 3.
+        $this->useSettings($this->settings());
+        $this->assertFalse($this->plugin->collections->diff('people')['needsRecreate']);
+        $applied = $this->plugin->collections->apply('people');
+        $this->assertSame(Collections::ACTION_ALTER, $applied['action'], $applied['message']);
+        $this->assertSame([$this->prefix . 'people_2'], $this->physical('people'), 'dropped in place, no new version');
+        $this->assertNull($this->embeddingField('people_2'));
+        $this->assertSame(1, $this->search('people', ['q' => 'Ada'])['found'], 'word search answers');
+        $this->assertTrue($this->plugin->collections->diff('people')['upToDate']);
+    }
+
+    /**
+     * TN-7: a slow embedder is waited for past the request timeout, in batches of at most the
+     * batch size.
+     */
+    public function testASlowEmbedderIsWaitedFor(): void
+    {
+        foreach (['Ada', 'Grace', 'Edsger'] as $title) {
+            $this->indexedEntry('people', $title);
+        }
+
+        // A 2 s request timeout the 3 s embedder would fail, were imports not given longer.
+        $this->useSettings($this->settings(['semantic' => self::STUB_SEMANTIC], ['timeout' => 2, 'batchSize' => 1]));
+
+        $result = $this->plugin->collections->recreate('people', $this->slowAfterFirstBatch(3.0));
+
+        $this->assertSame(3, $result[0]['indexed'], 'every slow batch was written');
+        $this->assertSame($this->prefix . 'people_2', $this->aliasTarget('people'));
+    }
+
+    /**
+     * TN-7: a batch slower than the import timeout fails the build, and the recreate deletes its
+     * new version and leaves the alias alone. The server is still embedding the batch the client
+     * gave up on, so the delete waits behind it: here about 2 s, past the 1 s request timeout.
+     */
+    public function testATimedOutBatchFailsTheBuildAndItsVersionIsDeleted(): void
+    {
+        $this->indexedEntry('people', 'Ada');
+        $this->indexedEntry('people', 'Grace');
+        $this->plugin->client->importTimeout = 3;
+        $this->useSettings($this->settings(['semantic' => self::STUB_SEMANTIC], ['timeout' => 1, 'batchSize' => 1]));
+
+        try {
+            $this->plugin->collections->recreate('people', $this->slowAfterFirstBatch(5.0));
+            $this->fail('a timed-out batch was swapped in');
+        } catch (SyncException $e) {
+            $this->assertStringContainsString($this->prefix . 'people_2 was deleted', $e->getMessage());
+        }
+
+        $this->assertSame([$this->prefix . 'people_1'], $this->physical('people'), 'the new version is deleted');
+        $this->assertSame($this->prefix . 'people_1', $this->aliasTarget('people'), 'the alias is unchanged');
+        $this->assertSame(2, $this->search('people')['found']);
+    }
+
+    /**
+     * A progress callback that slows the stub embedder once the first batch is written, so the
+     * trial and the create are not slowed.
+     */
+    private function slowAfterFirstBatch(float $delay): callable
+    {
+        $set = false;
+
+        return function() use (&$set, $delay): void {
+            if (!$set) {
+                $set = true;
+                $this->stubConfig(['delay' => $delay]);
+            }
+        };
+    }
+
+    /**
+     * The stub's model and key, from the test environment.
+     */
+    private const STUB_SEMANTIC = [
+        'from' => ['title'], 'model' => 'openai/stub-model', 'apiKey' => '$TYPESENSE_TEST_EMBED_KEY', 'url' => '$TYPESENSE_TEST_EMBEDDER_URL',
+    ];
+
+    private bool $stubTouched = false;
+
+    /**
+     * The live `embedding` field of a physical collection, or null.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function embeddingField(string $version): ?array
+    {
+        foreach ($this->admin->collections[$this->prefix . $version]->retrieve()['fields'] ?? [] as $field) {
+            if (($field['name'] ?? null) === 'embedding') {
+                return $field;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    private function stubConfig(array $config): void
+    {
+        $this->stubTouched = true;
+        $url = rtrim((string)getenv('TYPESENSE_TEST_EMBEDDER_URL'), '/') . '/_stub/config';
+        $body = file_get_contents($url, false, stream_context_create(['http' => [
+            'method' => 'PUT', 'header' => 'Content-Type: application/json', 'content' => (string)json_encode($config),
+        ]]));
+        $this->assertNotFalse($body, "PUT $url");
     }
 
     // TS-4 steps 2–4 ----------------------------------------------------------------------------
@@ -358,10 +548,11 @@ class RecreateTest extends Unit
 
     /**
      * @param array<string, mixed> $people
+     * @param array<string, mixed> $values Other settings.
      */
-    private function settings(array $people = []): Settings
+    private function settings(array $people = [], array $values = []): Settings
     {
-        return new Settings([
+        return new Settings($values + [
             'host' => (string)getenv('TYPESENSE_TEST_HOST'),
             'port' => (string)getenv('TYPESENSE_TEST_PORT'),
             'protocol' => (string)getenv('TYPESENSE_TEST_PROTOCOL'),

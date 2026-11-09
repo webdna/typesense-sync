@@ -534,8 +534,49 @@ and 4 are independent and may run in either order.
       refusal reads "Could not create …". composer check green on 8.2 + 8.4 (unit 388, integration
       236), Commerce 7, leak grep empty. Not driven in a browser: the utility shows the same
       `SyncException` through its existing error path.
-- [ ] **3.2 Apply and recreate for meaning** - `src/services/Collections.php`, `src/services/Sync.php` (import batch and timeout)
+- [x] **3.2 Apply and recreate for meaning** - `src/services/Collections.php`, `src/services/Sync.php` (import batch and timeout)
       Rules: BR-6, BR-13, BR-14 - Verify: TS-1, TS-4 steps 1-3, TN-7, TN-9, TN-11
+      *As built (9 Nov 2026):* BR-6's reasons came with 2.2 (`diff()`'s `meaningReason()`), and BR-14
+      holds because switching on, changing and switching off all go through the existing `apply()` /
+      `recreate()` paths. **`Collections.php`'s one change is `deleteQuietly($name, $handle)`**: a
+      meaning collection's unfinished version is deleted through the import client. **New trap,
+      found by TN-7:** when a batch times out, the server keeps embedding it, and a delete of that
+      collection waits behind the import. On the main client the delete timed out, the version was
+      left behind, and the message still said "was deleted". **BR-13** lives in two constants:
+      `Semantic::IMPORT_BATCH` (50) and `Semantic::IMPORT_TIMEOUT` (120). The new
+      `Client::getImportClient()` is memoised, forgotten by `setClient()`, and built by `createClient()`
+      with a new `$timeout` argument. Its Guzzle `timeout` is `max(settings timeout, 120)`; the
+      connect timeout is the settings' own. `Sync::import()` sends through it whenever the collection
+      *declares* `semantic` (`hasMeaning()`). It reads the declaration, not the live schema, because a
+      recreate that adds the field writes to a version that has it while the live version does not.
+      The trial's import uses it too. The trial's create, and `build()`'s, keep the main client: BR-13
+      covers imports. 6.1's real-model run will show whether a first built-in model load needs more
+      time. `Sync::batchSize($handle)` is `min(batchSize, 50)` for a meaning collection, so a smaller
+      configured size stands, and `reindex()` reads it. No `remote_embedding_*` parameter is sent.
+      **Decided, for Sam: the import client never retries** (`numRetries` 0). A retried batch that
+      timed out would send all 50 documents to the provider again, and pay for them again, and wait
+      up to 120 s again. With the default three retries one batch could hold a queue worker for eight
+      minutes, past the queue's 300 s TTR. A timed-out batch therefore fails at once: the queue
+      retries a sync's job, and a recreate deletes its version. A 5xx on a meaning import is not
+      retried by the client either. `Client::$importTimeout` (`@internal`) exists only so the test
+      can shorten 120 s. Tests: unit `ClientTest` +1 (120 s, connect timeout kept, a longer request
+      timeout kept, one attempt with `numRetries` 3, memo reset) and `SyncTest` +2 (a meaning import
+      takes the 120 s client and sends no `remote_embedding`, a word-only one does not; batch 100 → 50,
+      20 stays 20, word-only 100). Integration `RecreateTest` +4 on 30.0 + stub. *TS-1 1-3, 6 + TN-9 +
+      TN-11:* `people` (referenced by `posts`, counter `popularity` = 5) gains `semantic`. `diff` gives
+      "meaning field added", and `apply` (dry run and real) gives `needs-recreate` with nothing altered.
+      The recreate rebuilds `people` and `posts`, the join still answers, `synonym_sets` are unchanged,
+      `popularity` is 5, the document holds an `embedding` and the stub was called, and both
+      collections are up to date with `apply` = none afterwards. *TS-4 1-3:* `from` reordered →
+      exactly "meaning settings changed (from)"; `weight` 0.7 → up to date, none; removed → an alter on
+      the same version, the field gone, word search answering. *TN-7, two tests:* (a) settings
+      timeout 2 s, batch size 1, and a 3 s stub delay switched on after the first batch: all 3
+      written. (b) Two entries, settings timeout 1 s, `importTimeout` 3 s, a 5 s delay: the build
+      fails, `people_2 was deleted` and really is (the delete waited about 2 s), and the alias stays
+      on `people_1` with 2 documents found. Mutations caught: `import()` always on the main client
+      → (a) errors at the 2 s timeout; `deleteQuietly()` on the main client → (b) finds `people_2`
+      left behind. TS-1 steps 4-5 are 4.1 and 5.1. composer check green on 8.2 + 8.4 (unit 391,
+      integration 240), Commerce 7, leak grep empty, composer.json valid.
 - [ ] **3.3 Key rotation** - `src/console/controllers/CollectionsController.php` (`--semantic-key`), the single drop-and-add PATCH in `src/services/Collections.php`
       Rules: BR-7 - Verify: TS-4 steps 4-6
 - [ ] **4.1 The blend in the key** - `src/services/Search.php` (`scopedKeyParams`, `RESERVED_PARAMS`)

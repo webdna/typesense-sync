@@ -67,6 +67,45 @@ class ClientTest extends Unit
         $this->assertSame([['connect_timeout' => 3, 'timeout' => 7]], $service->guzzleConfigs);
     }
 
+    /**
+     * Semantic search BR-13: the import client waits 120 s (or the settings' timeout, if longer),
+     * never retries a failed request, and is forgotten with the main client.
+     */
+    public function testTheImportClientWaitsLongerAndDoesNotRetry(): void
+    {
+        $plugin = TypesenseSync::getInstance();
+        $plugin->targets->setSettings($this->settings(['connectTimeout' => 3, 'timeout' => 7, 'numRetries' => 3]));
+
+        try {
+            $service = new MockedClient();
+            $import = $service->getImportClient();
+
+            $this->assertNotNull($import);
+            $this->assertSame([['connect_timeout' => 3, 'timeout' => 120]], $service->guzzleConfigs);
+            $this->assertSame($import, $service->getImportClient(), 'memoised');
+
+            $service->handler->append(new ConnectException('Operation timed out', new Request('POST', '/')), $this->json(['ok' => true]));
+
+            try {
+                $import->collections['c']->documents->import([['id' => 'a']]);
+                $this->fail('A timed-out import is not retried into success.');
+            } catch (ConnectException) {
+                $this->assertCount(1, $service->history, 'one attempt, despite numRetries 3');
+            }
+
+            $service->setClient(null);
+            $service->getImportClient();
+            $this->assertCount(2, $service->guzzleConfigs, 'forgotten with the main client');
+
+            $plugin->targets->setSettings($this->settings(['timeout' => 300]));
+            $service->setClient(null);
+            $service->getImportClient();
+            $this->assertSame(300, $service->guzzleConfigs[2]['timeout'], 'a longer request timeout is kept');
+        } finally {
+            $plugin->targets->setSettings(null);
+        }
+    }
+
     public function testNoClientWithoutAServerAndKey(): void
     {
         $service = new MockedClient();

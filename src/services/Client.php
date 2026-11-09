@@ -42,9 +42,19 @@ class Client extends Component
      */
     private const RETRY_INTERVAL = 0.5;
 
+    /**
+     * Seconds an import into a collection with a meaning field may take (BR-13). Tests shorten it
+     * to prove a timed-out batch fails; nothing else should change it.
+     *
+     * @internal
+     */
+    public int $importTimeout = Semantic::IMPORT_TIMEOUT;
+
     private ?TypesenseClient $client = null;
 
     private bool $resolved = false;
+
+    private ?TypesenseClient $importClient = null;
 
     /**
      * The client for the saved settings, memoised for the request; null when no server and key
@@ -81,6 +91,31 @@ class Client extends Component
     {
         $this->client = $client;
         $this->resolved = $client !== null;
+        $this->importClient = null;
+    }
+
+    /**
+     * The client for imports into a collection with a meaning field, memoised for the request;
+     * null when no server and key are configured (semantic search spec BR-13).
+     *
+     * Embedding makes those imports slow, so the request may take the import timeout rather than
+     * the settings' request timeout. It does not retry: a timed-out batch is a failed batch, and a
+     * retry would send every document to the provider again and wait as long again. A sync's queue
+     * job is retried by the queue; a recreate deletes its new version.
+     */
+    public function getImportClient(): ?TypesenseClient
+    {
+        if ($this->importClient !== null) {
+            return $this->importClient;
+        }
+
+        $settings = $this->settings();
+
+        if (!$settings->isConfigured()) {
+            return null;
+        }
+
+        return $this->importClient = $this->createClient($settings, 0, null, max($settings->timeout, $this->importTimeout));
     }
 
     /**
@@ -88,8 +123,9 @@ class Client extends Component
      *
      * @param int|null $numRetries Retries after a failed request; the settings' value when null.
      * @param string|null $apiKey The key to send; the admin key when null.
+     * @param int|null $timeout Seconds a request may take; the settings' request timeout when null.
      */
-    public function createClient(Settings $settings, ?int $numRetries = null, ?string $apiKey = null): TypesenseClient
+    public function createClient(Settings $settings, ?int $numRetries = null, ?string $apiKey = null, ?int $timeout = null): TypesenseClient
     {
         return new TypesenseClient([
             'api_key' => $apiKey ?? $settings->getApiKey(),
@@ -102,7 +138,7 @@ class Client extends Component
             'retry_interval_seconds' => self::RETRY_INTERVAL,
             'client' => $this->createGuzzleClient([
                 'connect_timeout' => $settings->connectTimeout,
-                'timeout' => $settings->timeout,
+                'timeout' => $timeout ?? $settings->timeout,
             ]),
         ]);
     }

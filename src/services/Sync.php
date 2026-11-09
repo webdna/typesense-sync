@@ -313,7 +313,10 @@ class Sync extends Component
         $documents = $this->withCounters($collection, $alias, $documents);
 
         try {
-            $results = $this->client()->collections[$name]->documents->import($documents, ['action' => 'upsert']);
+            // Embedding makes a meaning collection's imports slow, so they wait longer (BR-13).
+            // None of Typesense's remote_embedding_* parameters is sent: its defaults stand.
+            $client = $this->hasMeaning($collection) ? $this->importClient() : $this->client();
+            $results = $client->collections[$name]->documents->import($documents, ['action' => 'upsert']);
         } catch (Throwable $e) {
             throw $this->failure(Craft::t('typesense-sync', 'Could not import {documents} into "{name}"', ['documents' => $this->describeIds($documents), 'name' => $name]), $e);
         }
@@ -404,7 +407,7 @@ class Sync extends Component
     {
         $settings = $this->settings();
         $targets = $this->targets();
-        $batchSize = max(1, $settings->batchSize);
+        $batchSize = $this->batchSize($collection);
         // A handler may reroute or exclude single elements; honour it here too, or a reindex
         // would put back what a single sync keeps out.
         $rerouted = $targets->hasEventHandlers(Targets::EVENT_RESOLVE_TARGET);
@@ -456,6 +459,18 @@ class Sync extends Component
         }
 
         return $run;
+    }
+
+    /**
+     * How many documents one reindex import carries: the settings' batch size, and for a
+     * collection with a meaning field at most Semantic::IMPORT_BATCH (BR-13), since every one of
+     * them is embedded inside the request.
+     */
+    public function batchSize(string $collection): int
+    {
+        $batchSize = max(1, $this->settings()->batchSize);
+
+        return $this->hasMeaning($collection) ? min($batchSize, Semantic::IMPORT_BATCH) : $batchSize;
     }
 
     /**
@@ -808,6 +823,25 @@ class Sync extends Component
     {
         return TypesenseSync::getInstance()->client->getClient()
             ?? throw new SyncException(Craft::t('typesense-sync', 'Typesense is not configured: set a host and an admin API key.'));
+    }
+
+    /**
+     * @throws SyncException when the plugin has no connection.
+     */
+    private function importClient(): TypesenseClient
+    {
+        return TypesenseSync::getInstance()->client->getImportClient()
+            ?? throw new SyncException(Craft::t('typesense-sync', 'Typesense is not configured: set a host and an admin API key.'));
+    }
+
+    /**
+     * Whether the collection declares `semantic`, and so its documents are embedded as they are
+     * written. The declaration decides, not the live schema: a recreate that adds the field
+     * writes to a version that has it while the live one does not.
+     */
+    private function hasMeaning(string $collection): bool
+    {
+        return $this->settings()->getCollectionConfig($collection)?->semantic !== null;
     }
 
     /**
