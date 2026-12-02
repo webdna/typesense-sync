@@ -673,9 +673,9 @@ and 4 are independent and may run in either order.
       refused the model: the plugin said "The server does not have enough memory for this model"
       and changed nothing), and `vendor/webdna/typesense-sync` points at this worktree.
       **Sam's verdict (AC-7), 2 Dec 2026:** approved at 0.7.
-- [ ] **6.2 Release** - `README.md` (semantic section: models, memory, cost sentence, provider outage, insights note, BR-9 note if the fallback applies), `examples/config/semantic.php`, `CHANGELOG.md` 1.3.0, `docs/store-listing.md`; the craft5 browser pass of the utility line; Sam approves copy
+- [x] **6.2 Release** - `README.md` (semantic section: models, memory, cost sentence, provider outage, insights note, BR-9 note if the fallback applies), `examples/config/semantic.php`, `CHANGELOG.md` 1.3.0, `docs/store-listing.md`; the craft5 browser pass of the utility line; Sam approves copy
       Rules: BR-16, BR-17, non-functional - Verify: B5 #1-#3, ExamplesTest, ReadmeTest
-      *As built (2 Dec 2026), awaiting Sam's copy approval before the tick:* main merged
+      *As built (2 Dec 2026):* main merged
       (CHANGELOG: 1.3.0 above main's `1.2.0 - 2026-12-02`). README checked against every item
       (models and recommendation, memory with its date, speed, cost sentence, provider outage beside
       the model choice, server log, trial limits; BR-9 note under Search pages, BR-16 under
@@ -690,8 +690,8 @@ and 4 are independent and may run in either order.
       then deleted. Screenshot 10 taken (`content`'s row; the store listing says why not a provider
       row). B5 #1 green on 8.2 and 8.4 (unit 408, integration 246), Commerce 7, #2 no output, #3
       valid, #4 OK.
-      **Sam's copy approval:** _pending_ (README "Search by meaning", the CHANGELOG 1.3.0 entry,
-      the store listing's meaning paragraph and keywords, and the new utility and trial wording).
+      **Sam's copy approval:** approved as written (Sam, 2 Dec 2026): README "Search by meaning", the CHANGELOG 1.3.0 entry,
+      the store listing's meaning paragraph and keywords, and the new utility and trial wording.
 
 ---
 

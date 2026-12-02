@@ -8,7 +8,7 @@ keywords and screenshots 6–7 are new, drafted by Claude and not yet reviewed (
 server-owned sets, 5.2) and presets lines and the keywords are new, drafted by Claude and approved
 by Sam as written (6 Nov); screenshots 8–9 are still to take. **1.3.0 (9 Nov 2026):** the *Search
 in your visitors' own words* paragraph, the keywords and screenshot 10 are new, drafted by Claude
-and not yet reviewed (semantic search spec task 6.2).
+and approved by Sam as written (2 Dec; semantic search spec task 6.2).
 
 ## Fields
 
@@ -141,7 +141,7 @@ Requires Typesense 30.0 or later, self-hosted or Typesense Cloud.
 - [x] 1.2.0: screenshots 8–9 taken (6 Nov, `_store-screenshots/shots/out/typesense-sync/08-insights.png`,
   `09-stopwords.png`; `node shots/shoot.mjs typesense-sync:08-insights` retakes one)
 - [ ] `1.2.0` tagged with a matching `CHANGELOG.md` heading
-- [ ] 1.3.0: the meaning paragraph and keywords reviewed (semantic search spec 6.2)
+- [x] 1.3.0: the meaning paragraph and keywords reviewed (Sam, 2 Dec; semantic search spec 6.2)
 - [x] 1.3.0: screenshot 10 taken (2 Dec, `_store-screenshots/shots/out/typesense-sync/10-semantic-line.png`;
   `node shots/shoot.mjs typesense-sync:10-semantic-line` retakes it, with `TYPESENSE_DEMO_PROVIDER` unset)
 - [ ] `1.3.0` tagged, with the CHANGELOG's "Unreleased" replaced by the date
