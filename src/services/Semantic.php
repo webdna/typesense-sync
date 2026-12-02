@@ -6,6 +6,7 @@ use Craft;
 use craft\base\Component;
 use Throwable;
 use Typesense\Client as TypesenseClient;
+use Typesense\Exceptions\ObjectNotFound;
 use Typesense\Exceptions\TypesenseClientError;
 use webdna\typesensesync\errors\SyncException;
 use webdna\typesensesync\helpers\Secrets;
@@ -17,7 +18,7 @@ use yii\base\InvalidConfigException;
 /**
  * Search by meaning (semantic search spec, 1.3.0).
  *
- * @phpstan-type Refusal 'key'|'model'|'memory'|'unreachable'|'stopped'
+ * @phpstan-type Refusal 'key'|'model'|'memory'|'unreachable'|'stopped'|'slow'
  * @since 1.3.0
  */
 class Semantic extends Component
@@ -57,6 +58,12 @@ class Semantic extends Component
     public const IMPORT_TIMEOUT = 120;
 
     /**
+     * Seconds the trial waits, after its create outlasted the client, for the server to finish
+     * that create so its collection can be deleted (BR-8). Public for the tests.
+     */
+    public int $trialCleanupWait = self::IMPORT_TIMEOUT;
+
+    /**
      * BR-8's five refusals, as sentence() takes them.
      */
     public const REFUSED_KEY = 'key';
@@ -64,6 +71,7 @@ class Semantic extends Component
     public const NO_MEMORY = 'memory';
     public const UNREACHABLE = 'unreachable';
     public const STOPPED = 'stopped';
+    public const SLOW = 'slow';
 
     /**
      * The trial (BR-8): build the collection's meaning field once, small, before a real create
@@ -100,12 +108,21 @@ class Semantic extends Component
         }
 
         $name = $schema['name'];
-        $client = $this->client();
 
         try {
-            $client->collections->create($schema);
+            // On the import client: as long as an import may take, since the first create loads
+            // the model, and never retried, since a retry sends the same name again and is
+            // answered "already exists" while the first create is still running (6.2).
+            $this->importClient()->collections->create($schema);
         } catch (Throwable $e) {
-            // A refused create leaves nothing behind (profile, "Embedding fields").
+            if (self::classifyFailure($e) === self::SLOW) {
+                // The server goes on creating it after the client gave up.
+                $this->awaitAndDelete($name);
+            } else {
+                // A refused create leaves nothing behind (profile, "Embedding fields"); make sure.
+                $this->delete($name);
+            }
+
             throw $this->refusal($collection, $e);
         }
 
@@ -222,15 +239,19 @@ class Semantic extends Component
     }
 
     /**
-     * Which of BR-8's refusals a failed call is. A call that got no answer at all (anything but
-     * a Typesense error) means the server stopped answering, as when it is OOM-killed loading a
-     * model (TN-15).
+     * Which of BR-8's refusals a failed call is. A call that got no answer in time (cURL's
+     * timeout) is a server still working, as on a model's first load; any other call that got no
+     * answer means the server stopped answering, as when it is OOM-killed loading a model (TN-15).
      *
      * @return Refusal|null
      */
     public static function classifyFailure(Throwable $e): ?string
     {
-        return $e instanceof TypesenseClientError ? self::classify($e->getMessage()) : self::STOPPED;
+        if ($e instanceof TypesenseClientError) {
+            return self::classify($e->getMessage());
+        }
+
+        return preg_match('/cURL error 28\b|timed out/i', $e->getMessage()) === 1 ? self::SLOW : self::STOPPED;
     }
 
     /**
@@ -246,6 +267,7 @@ class Semantic extends Component
             self::NO_MEMORY => Craft::t('typesense-sync', 'The server does not have enough memory for this model'),
             self::UNREACHABLE => Craft::t('typesense-sync', 'The provider could not be reached'),
             self::STOPPED => Craft::t('typesense-sync', 'Typesense stopped answering while loading the model; it may have run out of memory'),
+            self::SLOW => Craft::t('typesense-sync', 'Typesense is still loading the model; try again in a minute'),
         };
     }
 
@@ -339,9 +361,37 @@ class Semantic extends Component
     {
         try {
             $this->client()->collections[$name]->delete();
+        } catch (ObjectNotFound) {
+            // Nothing was made.
         } catch (Throwable $e) {
             Craft::warning(sprintf('Could not delete the semantic trial collection %s: %s', $name, Secrets::scrub($e->getMessage(), $this->settings())), TypesenseSync::HANDLE);
         }
+    }
+
+    /**
+     * Delete a trial collection whose create the client gave up on: the server finishes that
+     * create in its own time, so look for the collection once a second, for up to
+     * $trialCleanupWait seconds, and delete it when it appears (BR-8). A server that stops
+     * answering ends the wait; the utility's orphans line shows anything left (TN-6).
+     */
+    private function awaitAndDelete(string $name): void
+    {
+        $deadline = time() + $this->trialCleanupWait;
+
+        do {
+            try {
+                $this->client()->collections[$name]->retrieve();
+                $this->delete($name);
+
+                return;
+            } catch (ObjectNotFound) {
+                sleep(1);
+            } catch (Throwable) {
+                break;
+            }
+        } while (time() < $deadline);
+
+        Craft::warning(sprintf('The semantic trial collection %s was not there to delete after %d s; delete it by hand if it appears.', $name, $this->trialCleanupWait), TypesenseSync::HANDLE);
     }
 
     /**

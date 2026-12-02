@@ -63,6 +63,18 @@ class SemanticTest extends Unit
         );
     }
 
+    public function testACallThatTimedOutMeansTheServerIsStillLoading(): void
+    {
+        // 6.2: a first model load can outlast the client; the server is working, not gone.
+        $slow = new NetworkException('cURL error 28: Operation timed out after 120001 milliseconds with 0 bytes received', new Request('POST', 'http://typesense:8108/collections'));
+
+        $this->assertSame(Semantic::SLOW, Semantic::classifyFailure($slow));
+        $this->assertStringStartsWith(
+            'Typesense is still loading the model; try again in a minute. Nothing was built for "articles".',
+            Semantic::describe('articles', Semantic::SLOW, $slow->getMessage()),
+        );
+    }
+
     public function testEveryRefusalHasItsSentence(): void
     {
         $this->assertSame('The provider refused the key', Semantic::sentence(Semantic::REFUSED_KEY));
@@ -70,6 +82,7 @@ class SemanticTest extends Unit
         $this->assertSame('The server does not have enough memory for this model', Semantic::sentence(Semantic::NO_MEMORY));
         $this->assertSame('The provider could not be reached', Semantic::sentence(Semantic::UNREACHABLE));
         $this->assertSame('Typesense stopped answering while loading the model; it may have run out of memory', Semantic::sentence(Semantic::STOPPED));
+        $this->assertSame('Typesense is still loading the model; try again in a minute', Semantic::sentence(Semantic::SLOW));
     }
 
     public function testTheMessageLeadsWithTheSentenceAndKeepsWhatTypesenseSaid(): void

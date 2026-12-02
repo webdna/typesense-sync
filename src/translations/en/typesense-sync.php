@@ -598,6 +598,7 @@ return [
     'The server does not have enough memory for this model' => 'The server does not have enough memory for this model',
     'The provider could not be reached' => 'The provider could not be reached',
     'Typesense stopped answering while loading the model; it may have run out of memory' => 'Typesense stopped answering while loading the model; it may have run out of memory',
+    'Typesense is still loading the model; try again in a minute' => 'Typesense is still loading the model; try again in a minute',
     'Typesense refused the meaning field: {message}. Nothing was built for "{collection}".' => 'Typesense refused the meaning field: {message}. Nothing was built for "{collection}".',
     '{sentence}. Nothing was built for "{collection}".' => '{sentence}. Nothing was built for "{collection}".',
 

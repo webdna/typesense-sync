@@ -84,6 +84,7 @@ class RecreateTest extends Unit
         }
 
         $this->plugin->client->importTimeout = Semantic::IMPORT_TIMEOUT;
+        $this->plugin->semantic->trialCleanupWait = Semantic::IMPORT_TIMEOUT;
         TestCollections::deleteAll($this->admin, $this->prefix);
 
         if ($this->searchKeyId !== null) {
@@ -642,6 +643,34 @@ class RecreateTest extends Unit
         $this->assertSame([1, 1], array_column($calls, 'n'));
         $this->assertSame([$leftover], $this->trials(), 'the leftover is neither reused nor deleted');
         $this->assertSame(2, $this->search('people')['found'], 'the live collection is untouched');
+    }
+
+    /**
+     * BR-8, found in the 6.2 browser pass: a trial whose create outlasts the client (a first model
+     * load) is sent once, never retried under the same name, reported as still loading rather than
+     * refused, and its collection, which the server goes on to create, is deleted once it appears.
+     * A fresh model name each run, or the server's text cache could skip the slow check.
+     */
+    public function testATrialThatOutlastsTheClientIsReportedAndItsCollectionDeleted(): void
+    {
+        $this->indexedEntry('people', 'Ada');
+        $this->plugin->client->importTimeout = 1;
+        $this->plugin->semantic->trialCleanupWait = 15;
+        $this->useSettings($this->settings(['semantic' => [
+            'from' => ['title'], 'model' => 'openai/stub-' . bin2hex(random_bytes(4)), 'apiKey' => '$TYPESENSE_TEST_EMBED_KEY', 'url' => '$TYPESENSE_TEST_EMBEDDER_URL',
+        ]], ['timeout' => 1]));
+        $this->stub('DELETE', '/_stub/calls');
+        $this->stubConfig(['delay' => 3.0]);
+
+        [$e] = $this->recreateRefused('people');
+
+        $this->assertStringStartsWith('Typesense is still loading the model; try again in a minute.', $e->getMessage());
+        // Past the embedder's delay, so a create the server was still finishing has finished.
+        sleep(4);
+        $this->assertCount(1, json_decode($this->stub('GET', '/_stub/calls'), true)['calls'], 'the create was sent once, never retried');
+        $this->assertSame([], $this->trials(), 'the trial the server went on to create is deleted');
+        $this->assertSame([$this->prefix . 'people_1'], $this->physical('people'), 'no new version');
+        $this->assertSame($this->prefix . 'people_1', $this->aliasTarget('people'), 'the alias is unchanged');
     }
 
     /**
