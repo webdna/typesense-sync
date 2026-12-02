@@ -332,6 +332,13 @@ an OpenAI-compatible stub that logged every call, built-in route on `ts/all-Mini
   server goes on embedding the batch, and a delete of that collection waits behind it. A cleanup
   delete on the ordinary request timeout then times out and leaves the version behind, so delete a
   meaning collection's unfinished version through the import client (120 s).
+- **A client timing out a create does not stop it either, and a retry resends the same name**
+  (semantic search 6.2, craft5, 2 Dec 2026). On a fresh server the first create of a built-in
+  model's field (download plus load) outlasted the request timeout; typesense-php retried, the retry
+  was answered "A collection with name `x` already exists", and the first create then finished with
+  nothing deleting it. Send any create that may load a model through the import client (no
+  retries), and treat a timed-out one as still running: on the test server a delete sent meanwhile
+  waited behind the create and removed it.
 - **The built-in model memory check reads the whole host, never a container's limit** (P1 e). It
   refuses (400 "Memory required to load the model exceeds free memory available.") when *used RAM +
   used swap* (`sysinfo()`, less jemalloc's unused reserve) + 1.15 × the model file reaches total RAM

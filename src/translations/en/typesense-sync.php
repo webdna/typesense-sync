@@ -599,6 +599,8 @@ return [
     'The provider could not be reached' => 'The provider could not be reached',
     'Typesense stopped answering while loading the model; it may have run out of memory' => 'Typesense stopped answering while loading the model; it may have run out of memory',
     'Typesense is still loading the model; try again in a minute' => 'Typesense is still loading the model; try again in a minute',
+    'Trial collections left on the server' => 'Trial collections left on the server',
+    'A run stopped while trying a meaning field left these behind. The plugin never uses or deletes them: delete each in the Typesense dashboard.' => 'A run stopped while trying a meaning field left these behind. The plugin never uses or deletes them: delete each in the Typesense dashboard.',
     'Typesense refused the meaning field: {message}. Nothing was built for "{collection}".' => 'Typesense refused the meaning field: {message}. Nothing was built for "{collection}".',
     '{sentence}. Nothing was built for "{collection}".' => '{sentence}. Nothing was built for "{collection}".',
 

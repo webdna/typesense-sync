@@ -646,6 +646,22 @@ class Collections extends Component
     }
 
     /**
+     * Try the meaning field of every collection a recreate of this one would build (semantic
+     * BR-8), without building anything: for a caller that queues the recreate and must say why
+     * it was refused now, not in a failed job (the utility). A collection without `semantic` is
+     * not tried. The recreate tries them again when it runs.
+     *
+     * @throws SyncException with BR-8's sentence when a trial fails.
+     * @throws InvalidConfigException when the config has problems, including a cycle.
+     */
+    public function trial(string $collection): void
+    {
+        foreach ([$collection, ...$this->getDependants($collection)] as $handle) {
+            $this->semantic()->trial($handle);
+        }
+    }
+
+    /**
      * The collections that hold a reference into this one, by handle.
      *
      * @return string[]

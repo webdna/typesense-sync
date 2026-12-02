@@ -12,7 +12,8 @@
   data-ts-preset="<handle>" with data-ts-preset-state="in-step|differs|missing|refused" on each preset
   row, data-ts-pick-state="none|set|missing" on each collection's stopwords row,
   data-ts-shipped-stopwords="present|missing|unknown" on the common_en line,
-  data-ts-unmanaged-presets on the presets not in config, data-ts-also-linked on the foreign links, data-ts-section="orphans" and data-orphan="<handle>".
+  data-ts-unmanaged-presets on the presets not in config, data-ts-also-linked on the foreign links, data-ts-section="orphans" and data-orphan="<handle>",
+  data-ts-section="trials" and data-ts-trial-leftover="<name>" on each semantic trial collection left on the server.
 #}
 {% import '_includes/forms.twig' as forms %}
 
@@ -339,6 +340,18 @@
     </div>
   {% endif %}
 
+{% endif %}
+
+{% if trials %}
+  <div class="pane" data-ts-section="trials">
+    <h2>{{ 'Trial collections left on the server'|t('typesense-sync') }}</h2>
+    <p class="light">{{ 'A run stopped while trying a meaning field left these behind. The plugin never uses or deletes them: delete each in the Typesense dashboard.'|t('typesense-sync') }}</p>
+    <ul>
+      {% for name in trials %}
+        <li data-ts-trial-leftover="{{ name }}"><code>{{ name }}</code></li>
+      {% endfor %}
+    </ul>
+  </div>
 {% endif %}
 
 {% if orphans %}

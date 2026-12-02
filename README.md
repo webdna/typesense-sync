@@ -584,8 +584,10 @@ find nothing, then the searches Insights lists as finding nothing, whose best hi
 Before any build that adds or changes the meaning field (`setup`, `collections/apply` creating a
 collection, or a rebuild), the plugin builds a one-page trial collection,
 `<prefix>semantic_trial_<random>`, from the collection's first page, and deletes it again whatever
-happens. If the trial fails, nothing is built, live search carries on unchanged, and the console
-exits `1` (the utility shows an error) with one of:
+happens. A rebuild started from the utility is tried there and then, before it is queued, so the
+answer is on the page rather than in a failed job (the job tries again when it runs). If the trial
+fails, nothing is built or queued, live search carries on unchanged, and the console exits `1` (the
+utility shows an error) with one of:
 
 | Message | What to do |
 |---|---|
@@ -594,10 +596,13 @@ exits `1` (the utility shows an error) with one of:
 | *The server does not have enough memory for this model* | A bigger server or Cloud tier, or a smaller model. |
 | *The provider could not be reached* | Check `url`, and that the server can reach the provider. |
 | *Typesense stopped answering while loading the model; it may have run out of memory* | The server was probably killed loading the model. Check its memory against the figures above. |
+| *Typesense is still loading the model; try again in a minute* | A built-in model's first load (its download included) took longer than the trial waits, 120 seconds. Try again once the server has it loaded. |
 
-Anything else Typesense says is shown after *Typesense refused the meaning field:*. A run killed
-mid-trial can leave a `semantic_trial_` collection behind. The plugin never reuses or touches it:
-delete it in the Typesense dashboard.
+Anything else Typesense says is shown after *Typesense refused the meaning field:*. A trial that
+times out is not sent again; the plugin waits up to 120 seconds more for the server to finish it,
+then deletes it. A run killed mid-trial can still leave a `semantic_trial_` collection behind. The
+plugin never reuses or touches it, and the utility lists it under *Trial collections left on the
+server*: delete it in the Typesense dashboard.
 
 ### The provider key
 

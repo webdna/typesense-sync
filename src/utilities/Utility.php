@@ -64,7 +64,8 @@ class Utility extends BaseUtility
      * otherwise).
      * `stopwords` says whether the shipped `common_en` is on the server (`shipped`, insights BR-4)
      * or why that could not be read (`error`). `orphans` counts the rows kept for collections no
-     * longer declared (BR-21), in every state.
+     * longer declared (BR-21), in every state. `trials` names the semantic trial collections left
+     * on the server (semantic TN-6), once it answers.
      *
      * @return array<string, mixed>
      */
@@ -84,6 +85,7 @@ class Utility extends BaseUtility
             'analytics' => null,
             'stopwords' => null,
             'orphans' => [],
+            'trials' => [],
         ];
 
         // Read from Craft's own tables, so listed whatever the connection (BR-21).
@@ -111,6 +113,7 @@ class Utility extends BaseUtility
 
         $handles = array_keys($settings->getCollectionConfigs());
         $variables['state'] = $handles === [] ? 'empty' : 'ready';
+        $variables['trials'] = $plugin->semantic->leftoverTrials();
 
         // One read of every set for the shipped one and every pick.
         $picks = [];

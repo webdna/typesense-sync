@@ -4,9 +4,11 @@ namespace webdna\typesensesync\controllers;
 
 use Craft;
 use craft\base\ElementInterface;
+use craft\helpers\App;
 use craft\helpers\Queue;
 use craft\web\Controller;
 use Throwable;
+use webdna\typesensesync\errors\SyncException;
 use webdna\typesensesync\jobs\Recreate;
 use webdna\typesensesync\jobs\Reindex;
 use webdna\typesensesync\services\Collections;
@@ -217,6 +219,16 @@ class UtilityController extends Controller
 
         if (($problem = $plugin->client->serverProblem()) !== null) {
             return $this->asFailure($problem);
+        }
+
+        // Semantic BR-8: try each meaning field now, so a refusal is said on this page rather than
+        // in a failed job. A first model load can take minutes.
+        App::maxPowerCaptain();
+
+        try {
+            $plugin->collections->trial($handle);
+        } catch (SyncException $e) {
+            return $this->asFailure($e->getMessage());
         }
 
         Queue::push(new Recreate(['collection' => $handle]), $plugin->targets->getSettings()->queuePriority, null, Recreate::TTR);

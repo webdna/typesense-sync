@@ -38,6 +38,7 @@ use webdna\typesensesync\records\StopwordPickRecord;
 use webdna\typesensesync\records\SynonymRecord;
 use webdna\typesensesync\services\Presets;
 use webdna\typesensesync\services\Rules;
+use webdna\typesensesync\services\Semantic;
 use webdna\typesensesync\tests\fixtures\formatters\DocumentFormatter;
 use webdna\typesensesync\tests\fixtures\formatters\WiderFormatter;
 use webdna\typesensesync\tests\fixtures\MockedClient;
@@ -219,6 +220,55 @@ class UtilityTest extends Unit
 
         $this->assertSame(200, $response->getStatusCode(), (string)json_encode($response->data));
         $this->assertSame(1, $this->countJobs(Recreate::class));
+    }
+
+    /**
+     * Semantic BR-8 in the utility (6.2 browser pass): the recreate is queued, so the trial runs
+     * first, in the request, and a refusal is shown on the page in its plain words, with the key
+     * masked, and nothing is queued.
+     */
+    public function testARecreateWhoseTrialIsRefusedSaysWhyAndQueuesNothing(): void
+    {
+        $user = $this->user(['accessCp', Utility::PERMISSION]);
+        $this->plugin->collections->apply('content');
+        $wrong = 'sk-wrong-utility-key-' . bin2hex(random_bytes(4));
+        $_SERVER['TS_IT_UTILITY_KEY'] = $wrong;
+
+        try {
+            $this->useSettings($this->settings(['collections' => ['content' => [
+                'presets' => ['default' => ['query_by' => 'title']],
+                'search' => ['preset' => 'default'],
+                'semantic' => ['from' => ['title'], 'model' => 'openai/stub-model', 'apiKey' => '$TS_IT_UTILITY_KEY', 'url' => '$TYPESENSE_TEST_EMBEDDER_URL'],
+            ]]]));
+            $response = $this->post('recreate', ['collection' => 'content', 'confirm' => 'content'], $user);
+        } finally {
+            unset($_SERVER['TS_IT_UTILITY_KEY']);
+        }
+
+        $said = (string)json_encode($response->data, JSON_UNESCAPED_UNICODE);
+        $this->assertSame(400, $response->getStatusCode(), $said);
+        $this->assertStringContainsString('The provider refused the key.', $said);
+        $this->assertStringNotContainsString($wrong, $said, 'the key is masked (BR-4)');
+        $this->assertSame(0, $this->countJobs(Recreate::class), 'nothing queued');
+        $this->assertSame($this->prefix . 'content_1', $this->plugin->collections->getActiveCollectionName('content'), 'alias unmoved');
+    }
+
+    /**
+     * Semantic TN-6: a trial collection left on the server (a run killed mid-trial) is named on
+     * the page, with what to do, whatever the collections' state.
+     */
+    public function testATrialCollectionLeftOnTheServerIsListed(): void
+    {
+        $leftover = $this->prefix . Semantic::TRIAL_NAME . 'killedrun';
+        $this->admin->collections->create(['name' => $leftover, 'fields' => [['name' => 'title', 'type' => 'string']]]);
+
+        $html = $this->render();
+
+        $this->assertStringContainsString('data-ts-trial-leftover="' . $leftover . '"', $html);
+        $this->assertStringContainsString('delete each in the Typesense dashboard', $html);
+
+        $this->admin->collections[$leftover]->delete();
+        $this->assertStringNotContainsString('data-ts-trial-leftover', $this->render(), 'nothing listed once it is gone');
     }
 
     public function testAnUndeclaredCollectionIsABadRequest(): void

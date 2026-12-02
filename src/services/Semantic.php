@@ -151,6 +151,31 @@ class Semantic extends Component
     }
 
     /**
+     * Trial collections on the server under this site's prefix (TN-6): left by a run killed
+     * mid-trial, never reused or touched, for the utility to name. Empty when the server cannot
+     * be read. A trial running right now is listed too, until it deletes itself.
+     *
+     * @return string[]
+     */
+    public function leftoverTrials(): array
+    {
+        $start = $this->settings()->getCollectionPrefix() . self::TRIAL_NAME;
+
+        try {
+            $names = array_map(static fn(array $c) => (string)$c['name'], (array)$this->client()->collections->retrieve());
+        } catch (Throwable $e) {
+            Craft::warning(sprintf('Could not list semantic trial collections: %s', $e->getMessage()), TypesenseSync::HANDLE);
+
+            return [];
+        }
+
+        $trials = array_values(array_filter($names, static fn(string $name) => str_starts_with($name, $start)));
+        sort($trials);
+
+        return $trials;
+    }
+
+    /**
      * The trial's collection: the fields the meaning is read from, as declared but optional and
      * without a reference (a join is not what the trial tests, and its target may not exist yet),
      * then the meaning field itself. Null when the fields hold no meaning field.
