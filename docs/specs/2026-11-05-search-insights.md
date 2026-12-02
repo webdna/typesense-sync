@@ -2,9 +2,9 @@
 spec: Stopwords, presets and search insights
 slug: search-insights
 status: approved
-version: 1.1.2
+version: 1.1.3
 date: 2026-11-06
-author: Claude, with Sam Birch
+author: Sam Birch
 client: webdna (Plugin Store product); first site St Monica Trust
 approver: Sam Birch
 profile: _PROFILE.typesense-sync.md
@@ -1389,12 +1389,41 @@ of the machinery those notes describe, and the notes hold its traps.
 
 Re-opened by the 1.1 revision (6 Nov 2026); the insights and presets halves were met in 1.0.
 
-- [ ] Every AC in §7 passes; TS-1 to TS-11, TN-1 to TN-19 and TN-21 to TN-24 automated where §7 says so
-- [ ] Every BR in §5 is enforced; BR-3, BR-4, BR-14 and BR-20 are mutation-checked
-- [ ] The test hooks in §7 exist
-- [ ] The regression checks in §7 pass, including the upgrade from 1.1.0 and from the superseded 1.2 state
-- [ ] B5 runs clean on PHP 8.2 and 8.4
-- [ ] The craft5 browser pass (B5 #4) is recorded in task 5.1's line, and its stopwords items again in 5.2's
+- [x] Every AC in §7 passes; TS-1 to TS-11, TN-1 to TN-19 and TN-21 to TN-24 automated where §7 says so
+- [x] Every BR in §5 is enforced; BR-3, BR-4, BR-14 and BR-20 are mutation-checked
+- [x] The test hooks in §7 exist
+- [x] The regression checks in §7 pass, including the upgrade from 1.1.0 and from the superseded 1.2 state
+- [x] B5 runs clean on PHP 8.2 and 8.4
+- [x] The craft5 browser pass (B5 #4) is recorded in task 5.1's line, and its stopwords items again in 5.2's
+
+*Release check (2 Dec 2026), on `main` at `fbe6fec`, before Sam pushes and tags 1.2.0:*
+**B5 #1** on PHP 8.2 and 8.4: ECS "No errors found", PHPStan "[OK] No errors", unit
+`OK (324 tests, 1543 assertions)`, integration `OK (230 tests, 3351 assertions)` (MigrationsTest's
+upgrades from 1.1.0 and the superseded 1.2 state included); Commerce leg on both, PHPStan clean and
+`OK (7 tests, 77 assertions)`. **B5 #2** no output. **B5 #3** "./composer.json is valid".
+**BR-20 mutation-checked** (the one of the four with no record): `SectionController::permissions()`
+also accepting *View search insights* fails 3 integration tests (RulesControllerTest's two view-only
+tests, StopwordsControllerTest's manager-only test); reverted. **Test hooks:** `Insights::update()`
+with `$today`, `periodCounts()`, `TestCollections::deleteAll()` (stopword sets, presets, `common_en`
+put back), `data-ts-insights`. **B5 #4 re-run on craft5** (its Typesense had restarted empty;
+`_store-screenshots/seed/after-restart.sh` rebuilt it, `harbour_shop` recreated from the CP as
+the cafe / for / the): Stopwords screen, shared-server notice, `common_en` (en, 54, content),
+missing pick "(missing)" with BR-5's line - PASS · new set refused ("gift card" and
+`</textarea><b>x</b>` each "One word per entry.", words kept, markup as text) - PASS · new set
+(the / THE / Café / cafe / for / with → 4, saved toast, missing pick healed) - PASS · edit (no name
+field, alphabetical, *with* dropped → 3 on the server) - PASS · delete refused from the table
+(`deleteFailMessage`) and the edit form ("harbour_shop is used by products. Pick another set for it
+on the Stopwords screen first.") - PASS · key embeds `common_en`: *the* / *with* 0, `stopwords=`
+and `stopwords=harbour_shop` in the request still 0, *harbour* 3; content on None: key embeds
+nothing, *the* 12 - PASS · Insights 7 (empty states) / 30 / 90 with the fixture counts, Add
+synonym prefill (*linen thorw*) → saved → *Has a synonym*, Add rule prefill (*candle*), the queued
+daily update ran ("Figures last updated 2 Dec 2026, 15:32.") - PASS · *off* on people and
+products - PASS · `insights-viewer`: Dashboard + Typesense only, lands on Insights, no tabs, no Add
+buttons, statuses shown, rules / synonyms/new / stopwords index, new and edit 403 - PASS.
+*waiting* / *started* / *unrecorded* not re-driven (need a first-ever update; PASS on 6 Nov).
+**Trap:** craft5 runs `CRAFT_DEV_MODE=false`, so Twig never recompiles: the edit form showed
+6ec7ddd's old *Used by* copy until `ddev craft clear-caches/compiled-templates`. The source was
+right; clear compiled templates after pulling plugin changes into craft5.
 
 ## B5. Verification
 
@@ -1437,6 +1466,7 @@ docker compose run --rm php composer validate --strict --no-plugins
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-12-02 | 1.1.3 | Release check before tagging 1.2.0: B5 #1-#4 re-run on PHP 8.2 and 8.4 (main and Commerce legs) and craft5, BR-20 mutation-checked, B4 ticked. Author line corrected | Sam Birch |
 | 2026-11-06 | 1.1.2 | Task 1.7 probe: 30.0 folds a set's words to ASCII only with no locale or `en`; `fr` and `de` keep the accents (`café`, `école`). BR-2 reworded: words collapse as the set's own locale keeps them | Claude |
 | 2026-11-06 | 1.1.1 | Task 1.6 probe: 30.0 reads a key's embedded `stopwords: ''` as a set named `` and fails every search, so a collection with no pick embeds nothing (the task's planned fallback). BR-3, TS-1 steps 1-2 and its criterion, the upgrade regression row, §6's Twig row, 1.8's mutation check and 5.2's deploy note reworded. A request may name a set for its own search when nothing is picked | Claude |
 | 2026-11-06 | 1.1 | Appendix A #4 revised in: stopword sets are the Typesense server's, global and shared; one Stopwords screen lists, creates, edits and deletes every set, including ones made outside the plugin (Sam: editable, not read-only); each collection picks one set **or none, none by default** (Sam: not `common_en`); the plugin ships `common_en` and creates it when missing. Craft keeps only the pick (§4 picks table replaces the words table). §1-§3, BR-1 to BR-7, BR-20, BR-26 new, §6, AC-1-3, AC-10-12, TS-1-3, TS-7-9, TS-11 new, TN-3, TN-15, TN-22-24 new, regression rows; phase 1R tasks 1.6-1.10 and 5.2; 1.1-1.5 superseded; B1-B5. Status back to draft for approval | Claude, with Sam Birch |
