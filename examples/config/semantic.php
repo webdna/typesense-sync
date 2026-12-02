@@ -49,8 +49,9 @@ return [
                 // 'weight' => 0.3,
 
                 // How close a page's meaning must be to count as a match, 0 to 2 (lower is
-                // stricter). A built-in model the plugin has tuned gets its own default; set a
-                // number to change it, or null for none, when nonsense will find something.
+                // stricter). A built-in model the plugin has tuned gets its own default (0.7 for
+                // this one); set a number to change it, or null for none, when nonsense will find
+                // something.
                 // 'distanceThreshold' => null,
             ],
 

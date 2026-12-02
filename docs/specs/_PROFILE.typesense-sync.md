@@ -40,6 +40,8 @@ docker compose run --rm php composer analyse       # phpstan
 docker compose run --rm php composer cs            # ecs check (cs-fix to apply)
 PHP_VERSION=8.4 docker compose run --rm php composer check   # the second CI leg
 docker compose run --rm php composer test:commerce  # the Commerce leg: own vendor dir, PHPStan + commerce suite
+docker compose up -d typesense-semantic && docker compose run --rm php composer test:semantic
+                                                    # the real-model group (TS-2): never in check or CI
 ```
 
 `composer check` never installs Commerce; `test:commerce` (`tests/commerce/run.sh`) installs it
