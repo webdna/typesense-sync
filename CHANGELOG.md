@@ -17,7 +17,7 @@
 - Imports into a collection searched by meaning go in batches of at most 50, each allowed 120 seconds and never retried by the client, since a provider would be paid twice.
 - A provider key is read only from an environment variable, and is masked (`••••` and its last four characters) in every message, log line and dry run the plugin prints, including the provider's own errors.
 
-## 1.2.0 - 2026-11-06
+## 1.2.0 - 2026-12-02
 
 ### Added
 - An **Insights** tab on each collection, switched on with `insights => true`: the popular searches and the searches that found nothing over the last 7, 30 or 90 days, with how each popular search moved against the period before. *Add synonym* and *Add rule* open the usual forms with the search filled in, and the list says once a search has an enabled synonym or rule. Every empty state says why it is empty, including when the server may not be recording searches.
