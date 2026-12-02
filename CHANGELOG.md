@@ -1,6 +1,6 @@
 # Release Notes for Typesense Sync
 
-## 1.2.0 - 2026-11-06
+## 1.2.0 - 2026-12-02
 
 ### Added
 - An **Insights** tab on each collection, switched on with `insights => true`: the popular searches and the searches that found nothing over the last 7, 30 or 90 days, with how each popular search moved against the period before. *Add synonym* and *Add rule* open the usual forms with the search filled in, and the list says once a search has an enabled synonym or rule. Every empty state says why it is empty, including when the server may not be recording searches.
