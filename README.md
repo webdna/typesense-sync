@@ -22,6 +22,10 @@ safe, filtered search key, by declaring what to index instead of writing a modul
   search that found nothing becomes a synonym or a rule in two clicks. **Stopwords** lets editors
   keep sets of words search ignores and pick one per collection, and **presets** keep a collection's search settings in config
   instead of the page's JavaScript.
+- **Search in the visitor's own words.** Switch a collection to [search by meaning](#search-by-meaning)
+  and "somewhere quiet to read" finds the library garden page, while "library garden" still puts
+  that page first. One setting, a model on your Typesense server or a provider's, and no change to
+  the site's search code.
 
 The plugin owns the machinery: queueing, batching, safe rebuilds and keys. Your site owns the
 meaning: which content goes where, and what a result looks like.
@@ -35,6 +39,7 @@ meaning: which content goes where, and what a result looks like.
 - [Configuration reference](#configuration-reference)
 - [Writing a formatter](#writing-a-formatter)
 - [Search pages](#search-pages)
+- [Search by meaning](#search-by-meaning)
 - [Joined collections](#joined-collections)
 - [Analytics](#analytics)
 - [Rules and synonyms](#rules-and-synonyms)
@@ -249,7 +254,7 @@ control panel value.
 | `search.publicationWindow` | `true` | Only documents with `postDate <= now` and `expiryDate > now`. |
 | `search.excludeFields` | `[]` | Fields a search with this collection's keys never returns, whatever the browser asks. |
 | `search.preset` | none | The preset every key for this collection names. A parameter the page sends itself, such as `per_page`, still overrides the preset's value; the page cannot name another preset. |
-| `semantic` | none | Search by meaning as well as by words (1.3.0). A map: `from` (required, the string or `string[]` fields the meaning is read from, in order), `model` (required, `ts/<name>` for a model the Typesense server runs, `openai/<name>` for OpenAI or an OpenAI-compatible provider), `apiKey` (a provider model only, and always an `$ENV` reference, never the key itself), `url` (a provider model only, an OpenAI-compatible address), `indexingPrefix` and `queryPrefix`, `weight` (0 to 1, default `0.3`, the meaning's share of the blend) and `distanceThreshold` (0 to 2, or `null` for none). The meaning field is named `embedding`, and no formatter or schema extra on the collection may declare it. |
+| `semantic` | none | Search by meaning as well as by words (1.3.0). A map: `from` (required, the string or `string[]` fields the meaning is read from, in order), `model` (required, `ts/<name>` for a model the Typesense server runs, `openai/<name>` for OpenAI or an OpenAI-compatible provider), `apiKey` (a provider model only, and always an `$ENV` reference, never the key itself), `url` (a provider model only, an OpenAI-compatible address), `indexingPrefix` and `queryPrefix`, `weight` (0 to 1, default `0.3`, the meaning's share of the blend) and `distanceThreshold` (0 to 2, or `null` for none). The meaning field is named `embedding`, and no formatter or schema extra on the collection may declare it. The collection's `search.preset` must set `query_by`. See [Search by meaning](#search-by-meaning). |
 
 A collection's live name is always an **alias**. The physical collection behind it is
 `<name>_1`, `<name>_2` and so on, which is how a rebuild happens beside the live version.
@@ -393,6 +398,11 @@ A scoped key embeds `filter_by`, `exclude_fields`, `preset`, `expires_at` and, w
 picks a [stopword set](#stopwords), `stopwords`, and the browser cannot override any of them. Each filter clause is parenthesised, so an `||` in one clause cannot widen another. The
 key is signed with the search-only key, never the admin key.
 
+For a collection [searched by meaning](#search-by-meaning), the key also fixes `query_by`,
+`query_by_weights`, `vector_query` and, for a provider model, `prefix`. **The page's own `query_by`
+and `query_by_weights` are ignored for that collection**: the preset's fields are searched, plus
+the meaning. Change the fields in the preset, not the page.
+
 - **A key's embedded parameters are readable.** Anyone can base64-decode them, so never put a
   secret in a filter.
 - **A key is not limited to one collection.** Its filter is its isolation.
@@ -437,6 +447,186 @@ that config does not declare. The plugin never deletes a preset.
 
 Presets are config, never the control panel: a wrong setting breaks every search, which is a
 developer's change to make and test.
+
+## Search by meaning
+
+A word search finds pages that contain the words typed. A search by meaning also finds pages that
+mean what was typed: "somewhere quiet to read" finds the library garden page, though it never says
+"quiet". Switch a collection on with one key:
+
+```php
+'content' => [
+    // …
+    'presets' => [
+        'default' => ['query_by' => 'title,summary', 'query_by_weights' => '3,1'],
+    ],
+    'search' => ['preset' => 'default'],
+    'semantic' => [
+        'from' => ['title', 'summary'],
+        'model' => 'ts/all-MiniLM-L12-v2',
+    ],
+],
+```
+
+Every key the plugin signs for the collection then **blends** two searches into one list: the word
+search its preset describes, and a search by meaning. Word matches carry most of the weight, so a
+search for "library garden" still puts that page first. The blend travels inside the key, so the
+site's search code does not change. `examples/config/semantic.php` is a complete example.
+
+Typesense works out each page's meaning when the page is indexed, from the `from` fields joined in
+that order, and stores it in a field named `embedding`. The plugin never sends or stores a vector,
+and the key keeps `embedding` out of every result.
+
+### Choosing a model
+
+| | Built-in model, `ts/<name>` | Provider model, `openai/<name>` |
+|---|---|---|
+| Runs | On your Typesense server | At OpenAI, or any OpenAI-compatible address (`url`) |
+| Costs | Server memory and CPU. No fee per page. | A fee to the provider, on your own account, for every page indexed, every element saved (a save re-indexes it), every search, and every page again on each rebuild. Prices are the provider's. |
+| When the model is unavailable | Nothing outside the server is involved. | **Every search on that collection fails** while the provider is down; other collections are unaffected. Typesense makes the call, not the plugin, and it does not fall back to word search. |
+| Key | None | `apiKey`, always an environment variable |
+
+For English text, start with **`ts/all-MiniLM-L12-v2`**. `ts/e5-small` needs the same memory and
+indexes at the same speed, but its first search after loading is slower.
+
+**Memory** (measured on Typesense 30.0, 6 Nov 2026): a server with either model loaded and no data
+needs about 320 MB; the model itself adds about 160-190 MB once loaded. Add the collection's own
+data, which now includes one vector per document. Size the server, or the Typesense Cloud tier,
+before switching on.
+
+**Speed** (same server, CPU only): indexing runs at about 13 documents a second for pages of about
+200 words, so a rebuild of 5,000 pages takes six or seven minutes. The first search after the model
+loads takes 0.1 to 1 second; later searches are quick. Every search embeds its query, so a
+search-as-you-type box asks the server (or, with a provider, pays the provider) on every search it
+sends. The plugin does not throttle it: debounce the box.
+
+**The server's memory check reads the whole host**, RAM plus swap, never a container's limit. In a
+container limited below the figure above, loading a model kills the Typesense server, and nothing
+the plugin does first can see it coming. On a busy shared host the check can refuse a model that
+would fit; Typesense skips the check when started with `TYPESENSE_SKIP_MEM_CHECK=1`. Use that only
+where you know the memory is there.
+
+### Switching it on
+
+1. Add `semantic` to the collection, with a `search.preset` that sets `query_by`, and deploy.
+   `collections/apply` reports the collection as needing a rebuild, *meaning field added*. Search is
+   unchanged until the rebuild.
+2. Rebuild it, from the utility or with `collections/recreate --collection=<handle>`. The plugin
+   first [tries the model on one page](#the-trial). Then it builds a new version with every page's
+   meaning beside the live one, and moves search to it when it is complete. Joined collections,
+   rules and synonym sets, the stopword pick and counters all carry across, as in any rebuild.
+3. The utility and `collections/status` show what the collection searches with, and never the key:
+
+   ```
+   Searches by meaning: openai/text-embedding-3-small, from title, summary (weight 0.3, threshold none), key $OPENAI_API_KEY
+   ```
+
+A large collection on a built-in model can take a while to rebuild, and search stays on the old
+version throughout. Do it at a quiet time.
+
+**Adding the field is always a rebuild, never a change in place.** Typesense can add it in place,
+but a provider failing partway reports success with most pages left without a meaning, and a
+re-added field reuses whatever an older model left in each document.
+
+### What needs a rebuild
+
+| Change | `collections/apply` |
+|---|---|
+| `semantic` added | Needs a rebuild: *meaning field added*. |
+| `from` (its order too), `model`, `url`, `indexingPrefix` or `queryPrefix` | Needs a rebuild: *meaning settings changed (…)*, naming what. Keys go on blending with the old meaning until it is rebuilt. |
+| `weight` or `distanceThreshold` | Nothing. The next key signed carries the new value. |
+| `semantic` removed | Drops the field in place, with no rebuild. The next key signed is word only. The old meaning stays stored in each document until it is next written, but search never returns it. |
+| The provider key rotated | Nothing, until you run `collections/apply --semantic-key`. See [The provider key](#the-provider-key). |
+
+`indexingPrefix` and `queryPrefix` are put before each page's text and each search's text. Set them
+only when the model's documentation asks for them.
+
+Keys follow the live collection, not the config: a collection declared with `semantic` but not yet
+rebuilt is searched by words only. The plugin notices its own changes at once. A schema changed in
+the Typesense dashboard reaches keys within five minutes.
+
+### The blend
+
+`weight` (0 to 1, default `0.3`, Typesense's own) is how much the meaning counts; the word search
+carries the rest. Each key fixes the blend: it searches the preset's `query_by` fields plus
+`embedding`, with the preset's weights (1 each when it has none) and the lowest of them for
+`embedding`. The page's own `query_by`, `query_by_weights`, `prefix` and `vector_query` are ignored
+for this collection. For a provider model the key also turns prefix matching off for the meaning
+alone, as Typesense requires, and keeps the preset's prefix setting for the word fields.
+
+A key's embedded parameters are readable. The weight and threshold are in it, never a key.
+
+### The threshold
+
+A search by meaning always finds a nearest page, even for "asdf". Left alone, every search would
+find something, and [Search insights](#search-insights) would stop listing searches that found
+nothing without anything having improved. So weak matches are cut off by a **threshold**:
+`distanceThreshold`, from 0 to 2, where lower is stricter.
+
+| Model | Tuned distance |
+|---|---|
+| `ts/all-MiniLM-L12-v2` | `0.7` |
+
+Tuned in December 2026 on a 37-page demo site: at 0.7 every nonsense search found nothing (the
+closest came in at 0.714), and the useful matches for searches that had found nothing sat between
+0.45 and 0.69. Your content is not ours, so check yours the same way (below) before relying on it.
+
+A built-in model the plugin has tuned uses its tuned distance unless you set one. Any other model,
+and every provider model, has none, and the utility and `setup` warn that *searches will always
+find something*. Set a distance, or `'distanceThreshold' => null` to say you have chosen none.
+
+The threshold drops only pages found by meaning. A page that matches the words stays whatever its
+distance, so a threshold never hides an exact title. To tune one: search nonsense, which should
+find nothing, then the searches Insights lists as finding nothing, whose best hits should stay.
+
+### The trial
+
+Before any build that adds or changes the meaning field (`setup`, `collections/apply` creating a
+collection, or a rebuild), the plugin builds a one-page trial collection,
+`<prefix>semantic_trial_<random>`, from the collection's first page, and deletes it again whatever
+happens. If the trial fails, nothing is built, live search carries on unchanged, and the console
+exits `1` (the utility shows an error) with one of:
+
+| Message | What to do |
+|---|---|
+| *The provider refused the key* | Check the environment variable `apiKey` names, and the account. |
+| *The model is not known to the server* | Check the model name. A built-in model's name starts `ts/`. |
+| *The server does not have enough memory for this model* | A bigger server or Cloud tier, or a smaller model. |
+| *The provider could not be reached* | Check `url`, and that the server can reach the provider. |
+| *Typesense stopped answering while loading the model; it may have run out of memory* | The server was probably killed loading the model. Check its memory against the figures above. |
+
+Anything else Typesense says is shown after *Typesense refused the meaning field:*. A run killed
+mid-trial can leave a `semantic_trial_` collection behind. The plugin never reuses or touches it:
+delete it in the Typesense dashboard.
+
+### The provider key
+
+`apiKey` is always an environment variable (`'$OPENAI_API_KEY'`). A key written into the config
+file is reported as a problem. The plugin never prints the key: `apply --dry-run`, the utility,
+console output, the logs and every error show it as `••••` and its last four characters, or as the
+variable's name. Typesense's server log is another matter: **Typesense logs every schema change
+with the provider key in clear**, so whoever can read that log can read the key.
+
+To rotate the key, change the environment variable, deploy, and run:
+
+```bash
+php craft typesense-sync/collections/apply --semantic-key [--collection=<handle>]
+```
+
+The server checks the new key and swaps it in one request. Nothing is indexed again, and a refused
+key changes nothing. Plain `collections/apply` never sends a new key, since the server reads the key
+back masked and the plugin cannot tell it changed. `--semantic-key` refuses when anything but the
+key has changed (*Meaning settings changed: rebuild instead*), because the swap reuses every stored
+meaning whatever the model. Do not change the key through Typesense's own API: on 30.0 that breaks
+every search on the collection until the server restarts.
+
+### Indexing
+
+Pages are imported into a collection searched by meaning in batches of at most 50, allowed 120
+seconds each, because working out the meaning is slow. A batch that times out is not retried
+straight away, which with a provider would pay for it twice: a sync's queue job is retried by the
+queue, and a rebuild deletes its new version. A page whose meaning could not be worked out is
+rejected and logged like any rejected document, with the key masked.
 
 ## Joined collections
 
@@ -666,6 +856,11 @@ each keeping its searches in its own destination collection (`<live name>_insigh
 creates them, `analytics/status` reports them, and switching `insights` back off deletes the two
 rules on the next apply, keeping their destinations.
 
+On a collection [searched by meaning](#search-by-meaning), a search that returns nothing is still a
+search that found nothing, counted exactly as before. What keeps that list worth reading is the
+[threshold](#the-threshold): without one, meaning finds something for every search, and the list
+empties without any search having improved.
+
 ### The daily update
 
 Typesense keeps only a running all-time count per search, with no dates. So once a day the plugin
@@ -743,7 +938,8 @@ Sync** permission (`utility:typesense-sync`).
 | `typesense-sync/sync/flush <collection> [--confirm=h]` | Delete every document, keeping the collection |
 | `typesense-sync/collections/status` | Each collection's difference from its formatters |
 | `typesense-sync/collections/apply [--collection=h] [--dry-run]` | Create or alter in place, then push sets, presets and analytics rules; the deploy step |
-| `typesense-sync/collections/recreate --collection=h [--confirm=h]` | Rebuild beside the live version, then swap |
+| `typesense-sync/collections/apply --semantic-key [--collection=h] [--dry-run]` | Only send each meaning field's rotated provider key; see [The provider key](#the-provider-key) |
+| `typesense-sync/collections/recreate --collection=h [--confirm=h]` | Rebuild beside the live version, then swap; a meaning field is [tried on one page](#the-trial) first |
 | `typesense-sync/analytics/status\|apply\|report\|create-events-key\|remove` | See [Analytics](#analytics); `--dry-run`, `--limit` |
 | `typesense-sync/rules/export <collection> [--file=path]` | Write a collection's rules, synonyms and stopword pick (with its set's words) as JSON |
 | `typesense-sync/rules/import <file> [--confirm=h]` | Replace a collection's rules and synonyms with an export's, and its stopword pick when the file has one, creating the set if the server lacks it |
@@ -864,7 +1060,7 @@ Event::on(Search::class, Search::EVENT_DEFINE_SCOPED_KEY, function(DefineScopedK
 ### Services
 
 On `TypesenseSync::getInstance()`: `client`, `targets`, `sync`, `collections`, `search`,
-`analytics`, `rules`, `presets`, `insights` and `rulesTransfer`. The methods named in this README are public API. Other public methods may change in a
+`analytics`, `rules`, `presets`, `insights`, `rulesTransfer` and `semantic`. The methods named in this README are public API. Other public methods may change in a
 minor release.
 
 ## Several environments, one cluster
@@ -893,6 +1089,14 @@ minor release.
   undeclared.
 - **Search works for editors but not for visitors.** A page cache is probably serving an expired key.
   See [Search pages](#search-pages).
+- **A rebuild of a collection searched by meaning stops before building.** The trial failed; its
+  message says why. See [The trial](#the-trial).
+- **Every search on one collection fails, and it uses a provider model.** The provider is probably
+  down or refusing the key. Typesense does not fall back to word search. See
+  [Choosing a model](#choosing-a-model).
+- **Nonsense searches find pages.** The collection has no threshold. See [The threshold](#the-threshold).
+- **The page's `query_by` makes no difference.** On a collection searched by meaning the key fixes
+  the fields. Change the preset.
 - **Logs.** Everything is logged to Craft's logs under the category `typesense-sync`, with the
   document ids involved.
 

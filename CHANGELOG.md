@@ -1,5 +1,22 @@
 # Release Notes for Typesense Sync
 
+## 1.3.0 - Unreleased
+
+### Added
+- Search by meaning: a `semantic` key on a collection names the text fields its meaning is read from and a model, either built in to the Typesense server (`ts/<name>`) or a provider's (`openai/<name>`, OpenAI or any OpenAI-compatible address). Typesense works out each page's meaning as it is indexed, into a field named `embedding` that is never returned to the browser. A collection without `semantic` is unchanged.
+- Every key the plugin signs for a collection searched by meaning blends the word search its preset describes with a search by meaning, with no change to the site's search code. `weight` (default 0.3) sets how much meaning counts, and `distanceThreshold` drops weak matches by meaning, never a page that matches the words, so an exact title still comes first. A collection with no threshold is warned that its searches will always find something.
+- Before any build that adds or changes a meaning field, the plugin tries the model on one page in a throwaway collection. A refused key, an unknown model, a server short of memory, an unreachable provider or a server that stops answering is reported in plain words, nothing is built, and live search carries on.
+- `collections/apply --semantic-key` sends a rotated provider key in one request the server checks, without indexing anything again. It refuses when anything but the key has changed.
+- `collections/status` and the utility show each collection searched by meaning: its model, fields, weight, threshold and the environment variable holding its key.
+- `examples/config/semantic.php`, a complete config with a built-in model and a provider commented out.
+- The `semantic` service on the plugin.
+
+### Changed
+- Adding `semantic` to a collection, or changing its fields, model, address or prefixes, makes `collections/apply` report that the collection needs a rebuild, saying why. Search keeps its current version until the rebuild. Removing `semantic` drops the field in place, with no rebuild.
+- On a collection searched by meaning, the key fixes `query_by`, `query_by_weights`, `vector_query` and, for a provider model, `prefix`, so the page's own values for them are ignored. Its `search.preset` must set `query_by`.
+- Imports into a collection searched by meaning go in batches of at most 50, each allowed 120 seconds and never retried by the client, since a provider would be paid twice.
+- A provider key is read only from an environment variable, and is masked (`••••` and its last four characters) in every message, log line and dry run the plugin prints, including the provider's own errors.
+
 ## 1.2.0 - 2026-11-06
 
 ### Added

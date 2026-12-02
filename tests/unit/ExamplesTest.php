@@ -97,6 +97,20 @@ class ExamplesTest extends Unit
         $this->assertFalse($fields['authorId']['cascade_delete'], 'removing a person must not delete what they wrote');
     }
 
+    public function testTheSemanticExampleReadsMeaningFromTitleAndSummaryAndHasNoProblems(): void
+    {
+        $config = Examples::config('semantic');
+        $settings = new Settings($config);
+
+        $this->assertSame([], $settings->getProblems($config), 'BR-1, BR-2, BR-3 and TN-13 (a preset with query_by)');
+
+        $semantic = $settings->getCollectionConfigs()['content']->semantic;
+        $this->assertNotNull($semantic);
+        $this->assertSame(['title', 'summary'], $semantic->from);
+        $this->assertSame('ts/all-MiniLM-L12-v2', $semantic->model);
+        $this->assertFalse($semantic->isProvider(), 'a built-in model, so no key in the environment is needed');
+    }
+
     public function testEveryExampleFormatterDeclaresOptionalExtrasOnly(): void
     {
         $base = ['title', 'type', 'url', 'priority', 'postDate', 'expiryDate', 'keywords'];

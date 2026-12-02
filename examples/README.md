@@ -17,6 +17,7 @@ components are not.
 | `products.php` | A Craft Commerce product type (a warning, not an error, where Commerce is absent) |
 | `analytics.php` | Popular searches, searches with no results, and a view counter |
 | `joins.php` | A complete config in which content joins to its authors in `people` |
+| `semantic.php` | A complete config in which `content` is searched by meaning as well as by words: a built-in model, and a provider commented out |
 
 Each snippet returns only the keys it adds. Merge them into your `config/typesense-sync.php`:
 collections by handle, sources appended to the list, `analytics` as a key of its own.

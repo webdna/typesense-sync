@@ -6,7 +6,9 @@ published until Sam submits it. **1.1.0 (30 Oct 2026):** the *Rules and synonyms
 keywords and screenshots 6–7 are new, drafted by Claude and not yet reviewed (rules spec Appendix A
 #2). **1.2.0 (6 Nov 2026):** the *Search insights* paragraph, the stopwords (rewritten for
 server-owned sets, 5.2) and presets lines and the keywords are new, drafted by Claude and approved
-by Sam as written (6 Nov); screenshots 8–9 are still to take.
+by Sam as written (6 Nov); screenshots 8–9 are still to take. **1.3.0 (9 Nov 2026):** the *Search
+in your visitors' own words* paragraph, the keywords and screenshot 10 are new, drafted by Claude
+and not yet reviewed (semantic search spec task 6.2).
 
 ## Fields
 
@@ -17,7 +19,7 @@ by Sam as written (6 Nov); screenshots 8–9 are still to take.
 | Package | `webdna/typesense-sync` |
 | Short description | Keep your content in a Typesense search index, with safe, filtered search keys for your pages. |
 | Categories | Search · Developer Tools |
-| Keywords | typesense, search, index, instant search, search keys, analytics, curation, synonyms, pinned results, search insights, stopwords, no results |
+| Keywords | typesense, search, index, instant search, search keys, analytics, curation, synonyms, pinned results, search insights, stopwords, no results, semantic search, hybrid search, vector search, embeddings |
 | Edition | One edition: **$99**, renewal **$29** a year (Sam, 19 Oct 2026) |
 | Licence | Craft License |
 | Requires | Craft CMS 5.6+, PHP 8.2+, Typesense 30.0+ |
@@ -75,6 +77,19 @@ collection, with no change to the site's code. A common English set ships with t
 Developers can name a collection's search settings once as **presets** in config, instead of
 repeating them in the page's JavaScript.
 
+### Search in your visitors' own words
+
+Switch a collection to search by meaning and "somewhere quiet to read" finds the library garden
+page, though it never uses those words, while a search for "library garden" still puts that page
+first. Word search and meaning search are blended into one list inside the search key, so your
+site's search code does not change. Use a model that runs on your own Typesense server, with no
+outside service and no fee per page, or OpenAI or any OpenAI-compatible provider on your own
+account. Switching on rebuilds the collection beside the live one, and the plugin tries the model
+on one page first, so a refused key or a server short of memory is reported in plain words and
+live search is never touched. A threshold keeps nonsense from finding anything, so the searches
+that found nothing in Insights stay worth reading. The provider key stays in your environment and
+is masked in everything the plugin prints.
+
 ### Built in, off until you need it
 
 - Users, categories and Craft Commerce products as sources
@@ -106,6 +121,9 @@ Requires Typesense 30.0 or later, self-hosted or Typesense Cloud.
    searches all read *New*.)
 9. The Stopwords screen: the shared-server notice, `common_en` and one site set in the table, and
    the Collections picks below with one collection on `common_en`.
+10. Utilities → Typesense Sync with one collection searching by meaning (its *Searches by meaning*
+    line under the alias, a provider model showing `key $NAME`) and one word-only collection beside
+    it. Shot in craft5 as part of the 6.2 browser pass.
 
 ## Before submitting
 
@@ -122,3 +140,6 @@ Requires Typesense 30.0 or later, self-hosted or Typesense Cloud.
 - [x] 1.2.0: screenshots 8–9 taken (6 Nov, `_store-screenshots/shots/out/typesense-sync/08-insights.png`,
   `09-stopwords.png`; `node shots/shoot.mjs typesense-sync:08-insights` retakes one)
 - [ ] `1.2.0` tagged with a matching `CHANGELOG.md` heading
+- [ ] 1.3.0: the meaning paragraph and keywords reviewed (semantic search spec 6.2)
+- [ ] 1.3.0: screenshot 10 taken
+- [ ] `1.3.0` tagged, with the CHANGELOG's "Unreleased" replaced by the date
