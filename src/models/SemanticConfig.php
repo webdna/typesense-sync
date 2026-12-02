@@ -249,10 +249,7 @@ class SemanticConfig extends Model
             return $this->distanceThreshold;
         }
 
-        /** @var array<string, float> $tuned the table is empty until task 6.1 */
-        $tuned = Semantic::THRESHOLDS;
-
-        return $this->isBuiltIn() ? ($tuned[$this->model] ?? null) : null;
+        return $this->isBuiltIn() ? (Semantic::THRESHOLDS[$this->model] ?? null) : null;
     }
 
     /**

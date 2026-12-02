@@ -4,7 +4,6 @@ namespace webdna\typesensesync\tests\unit\models;
 
 use Codeception\Test\Unit;
 use webdna\typesensesync\models\SemanticConfig;
-use webdna\typesensesync\services\Semantic;
 
 /**
  * The `semantic` collection key as a model (semantic search spec §4, BR-1, BR-3, BR-12).
@@ -147,16 +146,10 @@ class SemanticConfigTest extends Unit
      */
     public function testTheThresholdThatApplies(): void
     {
-        /** @var array<string, float> $table empty until task 6.1 tunes it */
-        $table = Semantic::THRESHOLDS;
-        $tuned = array_key_first($table);
-
-        if ($tuned !== null) {
-            $semantic = SemanticConfig::fromConfig(['from' => ['title'], 'model' => $tuned]);
-            $this->assertNotNull($semantic);
-            $this->assertSame($table[$tuned], $semantic->getDistanceThreshold());
-            $this->assertFalse($semantic->lacksThreshold());
-        }
+        $semantic = SemanticConfig::fromConfig(['from' => ['title'], 'model' => 'ts/all-MiniLM-L12-v2']);
+        $this->assertNotNull($semantic);
+        $this->assertSame(0.7, $semantic->getDistanceThreshold(), 'tuned on the craft5 replay (task 6.1)');
+        $this->assertFalse($semantic->lacksThreshold());
 
         $untuned = SemanticConfig::fromConfig(['from' => ['title'], 'model' => 'ts/not-in-the-table']);
         $this->assertNull($untuned?->getDistanceThreshold());

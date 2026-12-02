@@ -35,6 +35,8 @@ services:
       TYPESENSE_TEST_EMBEDDER_URL: http://embedder:8000
       TYPESENSE_TEST_EMBED_KEY: stub-key
       TYPESENSE_TEST_EMBED_KEY_ROTATED: stub-key-2
+      # The real-model server (`composer test:semantic` only; started by hand, see below).
+      TYPESENSE_TEST_SEMANTIC_HOST: typesense-semantic
     depends_on:
       mysql:
         condition: service_healthy
@@ -86,6 +88,26 @@ services:
     volumes:
       - ./tests/embedder:/stub:ro
 
+  typesense-semantic:
+    # The real-model group (semantic search spec §7, TS-2): a 30.0 server that runs a built-in
+    # model, used only by `composer test:semantic`, never by `composer check` (it downloads a model
+    # and needs memory CI does not have). The model's floor is about 320 MB; below its limit the
+    # server is OOM-killed, never refused. TYPESENSE_SKIP_MEM_CHECK: the server's own memory check
+    # reads the whole Docker VM, swap included, and refuses every model on a busy one (profile trap).
+    #   docker compose up -d typesense-semantic && docker compose run --rm php composer test:semantic
+    profiles: ["semantic"]
+    image: typesense/typesense:30.0
+    command: ["--data-dir", "/data", "--api-key", "typesense-sync-test-admin-key", "--enable-cors"]
+    environment:
+      TYPESENSE_SKIP_MEM_CHECK: "1"
+    mem_limit: 1g
+    memswap_limit: 1g
+    tmpfs:
+      - /data
+    volumes:
+      # The model download (about 130 MB) survives a restart.
+      - semantic-models:/data/models
+
   typesense-probe:
     # Probe only (semantic search spec, task 1.1): a 30.0 server with room for a built-in model,
     # started by hand and never by the suite. PROBE_MEM sets the memory ceiling, to find a model's
@@ -109,3 +131,4 @@ services:
 volumes:
   composer-cache:
   probe-models:
+  semantic-models:

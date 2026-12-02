@@ -1,0 +1,838 @@
+{
+    "collection": "harbour_content",
+    "ranAt": "2026-12-02T16:56:24+00:00",
+    "meaning": true,
+    "searches": [
+        {
+            "list": "failed",
+            "q": "candle",
+            "found": 0,
+            "hits": []
+        },
+        {
+            "list": "failed",
+            "q": "crockery",
+            "found": 1,
+            "hits": [
+                {
+                    "title": "The spring collection",
+                    "text_match": 0,
+                    "vector_distance": 0.6612
+                }
+            ]
+        },
+        {
+            "list": "failed",
+            "q": "pillowcases",
+            "found": 0,
+            "hits": []
+        },
+        {
+            "list": "failed",
+            "q": "activities for kids",
+            "found": 1,
+            "hits": [
+                {
+                    "title": "Saturday clay club for young makers",
+                    "text_match": 0,
+                    "vector_distance": 0.6156
+                }
+            ]
+        },
+        {
+            "list": "failed",
+            "q": "jobs",
+            "found": 1,
+            "hits": [
+                {
+                    "title": "Fair pay at the studio",
+                    "text_match": 0,
+                    "vector_distance": 0.6831
+                }
+            ]
+        },
+        {
+            "list": "failed",
+            "q": "teacup",
+            "found": 4,
+            "hits": [
+                {
+                    "title": "The making of a teapot",
+                    "text_match": 0,
+                    "vector_distance": 0.5117
+                },
+                {
+                    "title": "Meet the makers behind our autumn mugs",
+                    "text_match": 0,
+                    "vector_distance": 0.6297
+                },
+                {
+                    "title": "Small presents for under thirty pounds",
+                    "text_match": 0,
+                    "vector_distance": 0.6638
+                },
+                {
+                    "title": "The spring collection",
+                    "text_match": 0,
+                    "vector_distance": 0.6837
+                }
+            ]
+        },
+        {
+            "list": "failed",
+            "q": "dinnerware",
+            "found": 11,
+            "hits": [
+                {
+                    "title": "Hosting a dinner for twelve",
+                    "text_match": 0,
+                    "vector_distance": 0.4494
+                },
+                {
+                    "title": "Is our stoneware dishwasher safe?",
+                    "text_match": 0,
+                    "vector_distance": 0.5843
+                },
+                {
+                    "title": "Wedding lists at Harbour & Co",
+                    "text_match": 0,
+                    "vector_distance": 0.5855
+                },
+                {
+                    "title": "About Harbour & Co",
+                    "text_match": 0,
+                    "vector_distance": 0.5906
+                },
+                {
+                    "title": "The spring collection",
+                    "text_match": 0,
+                    "vector_distance": 0.5931
+                }
+            ]
+        },
+        {
+            "list": "failed",
+            "q": "quilt",
+            "found": 4,
+            "hits": [
+                {
+                    "title": "Introducing the linen overshirt, in three colours",
+                    "text_match": 0,
+                    "vector_distance": 0.647
+                },
+                {
+                    "title": "The spring collection",
+                    "text_match": 0,
+                    "vector_distance": 0.6818
+                },
+                {
+                    "title": "Ironing linen, if you must",
+                    "text_match": 0,
+                    "vector_distance": 0.6824
+                },
+                {
+                    "title": "Wedding lists at Harbour & Co",
+                    "text_match": 0,
+                    "vector_distance": 0.6991
+                }
+            ]
+        },
+        {
+            "list": "failed",
+            "q": "discount",
+            "found": 2,
+            "hits": [
+                {
+                    "title": "The seconds and samples sale",
+                    "text_match": 0,
+                    "vector_distance": 0.6544
+                },
+                {
+                    "title": "Small presents for under thirty pounds",
+                    "text_match": 0,
+                    "vector_distance": 0.6727
+                }
+            ]
+        },
+        {
+            "list": "failed",
+            "q": "nautical",
+            "found": 2,
+            "hits": [
+                {
+                    "title": "About Harbour & Co",
+                    "text_match": 0,
+                    "vector_distance": 0.5293
+                },
+                {
+                    "title": "Wedding lists at Harbour & Co",
+                    "text_match": 0,
+                    "vector_distance": 0.6918
+                }
+            ]
+        },
+        {
+            "list": "failed",
+            "q": "directions",
+            "found": 0,
+            "hits": []
+        },
+        {
+            "list": "failed",
+            "q": "sustainable",
+            "found": 0,
+            "hits": []
+        },
+        {
+            "list": "failed",
+            "q": "seaside",
+            "found": 3,
+            "hits": [
+                {
+                    "title": "About Harbour & Co",
+                    "text_match": 0,
+                    "vector_distance": 0.5491
+                },
+                {
+                    "title": "Visiting the studio",
+                    "text_match": 0,
+                    "vector_distance": 0.5769
+                },
+                {
+                    "title": "Our Harbour Street shop reopens",
+                    "text_match": 0,
+                    "vector_distance": 0.6833
+                }
+            ]
+        },
+        {
+            "list": "failed",
+            "q": "earthenware",
+            "found": 1,
+            "hits": [
+                {
+                    "title": "About Harbour & Co",
+                    "text_match": 0,
+                    "vector_distance": 0.692
+                }
+            ]
+        },
+        {
+            "list": "failed",
+            "q": "jug",
+            "found": 0,
+            "hits": []
+        },
+        {
+            "list": "failed",
+            "q": "bedspread",
+            "found": 2,
+            "hits": [
+                {
+                    "title": "The spring collection",
+                    "text_match": 0,
+                    "vector_distance": 0.6691
+                },
+                {
+                    "title": "Choosing the right bedding size",
+                    "text_match": 0,
+                    "vector_distance": 0.6799
+                }
+            ]
+        },
+        {
+            "list": "failed",
+            "q": "apprenticeship",
+            "found": 1,
+            "hits": [
+                {
+                    "title": "Pottery classes for beginners",
+                    "text_match": 0,
+                    "vector_distance": 0.6555
+                }
+            ]
+        },
+        {
+            "list": "failed",
+            "q": "picnic",
+            "found": 3,
+            "hits": [
+                {
+                    "title": "Hosting a dinner for twelve",
+                    "text_match": 0,
+                    "vector_distance": 0.531
+                },
+                {
+                    "title": "How to set a table for long summer lunches",
+                    "text_match": 0,
+                    "vector_distance": 0.6094
+                },
+                {
+                    "title": "The spring collection",
+                    "text_match": 0,
+                    "vector_distance": 0.6714
+                }
+            ]
+        },
+        {
+            "list": "failed",
+            "q": "cutlery",
+            "found": 4,
+            "hits": [
+                {
+                    "title": "About Harbour & Co",
+                    "text_match": 0,
+                    "vector_distance": 0.5709
+                },
+                {
+                    "title": "The spring collection",
+                    "text_match": 0,
+                    "vector_distance": 0.6268
+                },
+                {
+                    "title": "Why handmade costs more",
+                    "text_match": 0,
+                    "vector_distance": 0.632
+                },
+                {
+                    "title": "Mending chipped ceramics with kintsugi",
+                    "text_match": 0,
+                    "vector_distance": 0.6736
+                }
+            ]
+        },
+        {
+            "list": "failed",
+            "q": "newsletter",
+            "found": 0,
+            "hits": []
+        },
+        {
+            "list": "succeeded",
+            "q": "mugs",
+            "found": 5,
+            "hits": [
+                {
+                    "title": "Meet the makers behind our autumn mugs",
+                    "text_match": 578730123365189665,
+                    "vector_distance": 0.4458
+                },
+                {
+                    "title": "Why handmade costs more",
+                    "text_match": 578730123365189649,
+                    "vector_distance": 0.5136
+                },
+                {
+                    "title": "Small presents for under thirty pounds",
+                    "text_match": 578730123365189649,
+                    "vector_distance": 0.5358
+                },
+                {
+                    "title": "Is our stoneware dishwasher safe?",
+                    "text_match": 578730123365189649
+                },
+                {
+                    "title": "The spring collection",
+                    "text_match": 0,
+                    "vector_distance": 0.6162
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "linen",
+            "found": 10,
+            "hits": [
+                {
+                    "title": "Introducing the linen overshirt, in three colours",
+                    "text_match": 0
+                },
+                {
+                    "title": "Linen care guide",
+                    "text_match": 0
+                },
+                {
+                    "title": "Ironing linen, if you must",
+                    "text_match": 578730123365189666,
+                    "vector_distance": 0.4018
+                },
+                {
+                    "title": "How to care for stonewashed linen",
+                    "text_match": 578730123365189666,
+                    "vector_distance": 0.4782
+                },
+                {
+                    "title": "Where our linen comes from",
+                    "text_match": 578730123365189665,
+                    "vector_distance": 0.5533
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "glaze",
+            "found": 10,
+            "hits": [
+                {
+                    "title": "Glaze colours explained",
+                    "text_match": 578730123365189666,
+                    "vector_distance": 0.4117
+                },
+                {
+                    "title": "Glaze workshop dates announced",
+                    "text_match": 578730123365189665,
+                    "vector_distance": 0.4321
+                },
+                {
+                    "title": "The story of our blue glaze",
+                    "text_match": 578730123365189665,
+                    "vector_distance": 0.4968
+                },
+                {
+                    "title": "Inside the kiln: a firing day at the studio",
+                    "text_match": 578730123365189649,
+                    "vector_distance": 0.5404
+                },
+                {
+                    "title": "Is our stoneware dishwasher safe?",
+                    "text_match": 578730123365189649,
+                    "vector_distance": 0.6199
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "workshop",
+            "found": 5,
+            "hits": [
+                {
+                    "title": "Glaze workshop dates announced",
+                    "text_match": 578730123365189665,
+                    "vector_distance": 0.5766
+                },
+                {
+                    "title": "Studio open day",
+                    "text_match": 0,
+                    "vector_distance": 0.5849
+                },
+                {
+                    "title": "Saturday clay club for young makers",
+                    "text_match": 0,
+                    "vector_distance": 0.6674
+                },
+                {
+                    "title": "Pottery classes for beginners",
+                    "text_match": 0,
+                    "vector_distance": 0.6873
+                },
+                {
+                    "title": "Our winter makers residency",
+                    "text_match": 0,
+                    "vector_distance": 0.6981
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "overshirt",
+            "found": 1,
+            "hits": [
+                {
+                    "title": "Introducing the linen overshirt, in three colours",
+                    "text_match": 578730123365189665,
+                    "vector_distance": 0.5466
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "kiln",
+            "found": 2,
+            "hits": [
+                {
+                    "title": "Inside the kiln: a firing day at the studio",
+                    "text_match": 578730123365189666,
+                    "vector_distance": 0.504
+                },
+                {
+                    "title": "Our winter makers residency",
+                    "text_match": 578730123365189649
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "blue glaze",
+            "found": 7,
+            "hits": [
+                {
+                    "title": "The story of our blue glaze",
+                    "text_match": 1157451471441102882,
+                    "vector_distance": 0.3586
+                },
+                {
+                    "title": "Glaze colours explained",
+                    "text_match": 1157451471172667410,
+                    "vector_distance": 0.3207
+                },
+                {
+                    "title": "Small presents for under thirty pounds",
+                    "text_match": 1157451471441102865,
+                    "vector_distance": 0.696
+                },
+                {
+                    "title": "Glaze workshop dates announced",
+                    "text_match": 0,
+                    "vector_distance": 0.5863
+                },
+                {
+                    "title": "The spring collection",
+                    "text_match": 0,
+                    "vector_distance": 0.5988
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "Harbour Street",
+            "found": 5,
+            "hits": [
+                {
+                    "title": "Opening hours on Harbour Street",
+                    "text_match": 1157451471441102882,
+                    "vector_distance": 0.3965
+                },
+                {
+                    "title": "Our Harbour Street shop reopens",
+                    "text_match": 1157451471441102882,
+                    "vector_distance": 0.4213
+                },
+                {
+                    "title": "Visiting the studio",
+                    "text_match": 1157451471441102865,
+                    "vector_distance": 0.4732
+                },
+                {
+                    "title": "About Harbour & Co",
+                    "text_match": 0,
+                    "vector_distance": 0.5218
+                },
+                {
+                    "title": "Wedding lists at Harbour & Co",
+                    "text_match": 0,
+                    "vector_distance": 0.6094
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "open day",
+            "found": 5,
+            "hits": [
+                {
+                    "title": "Studio open day",
+                    "text_match": 0
+                },
+                {
+                    "title": "Our Harbour Street shop reopens",
+                    "text_match": 578730123365189649,
+                    "vector_distance": 0.623
+                },
+                {
+                    "title": "Our winter makers residency",
+                    "text_match": 578730123365189649
+                },
+                {
+                    "title": "Five ways to style a small kitchen shelf",
+                    "text_match": 578730123365189649
+                },
+                {
+                    "title": "Opening hours on Harbour Street",
+                    "text_match": 0,
+                    "vector_distance": 0.4811
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "spring collection",
+            "found": 2,
+            "hits": [
+                {
+                    "title": "The spring collection",
+                    "text_match": 1157451471441102881,
+                    "vector_distance": 0.5413
+                },
+                {
+                    "title": "Our Harbour Street shop reopens",
+                    "text_match": 1157451437081364497
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "pottery classes",
+            "found": 10,
+            "hits": [
+                {
+                    "title": "Pottery classes for beginners",
+                    "text_match": 1157451471441102881,
+                    "vector_distance": 0.1942
+                },
+                {
+                    "title": "Saturday clay club for young makers",
+                    "text_match": 0,
+                    "vector_distance": 0.4664
+                },
+                {
+                    "title": "The spring collection",
+                    "text_match": 0,
+                    "vector_distance": 0.6121
+                },
+                {
+                    "title": "Our winter makers residency",
+                    "text_match": 0,
+                    "vector_distance": 0.6519
+                },
+                {
+                    "title": "Glaze workshop dates announced",
+                    "text_match": 0,
+                    "vector_distance": 0.659
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "teapot",
+            "found": 2,
+            "hits": [
+                {
+                    "title": "The making of a teapot",
+                    "text_match": 578730123365189666,
+                    "vector_distance": 0.3432
+                },
+                {
+                    "title": "Meet the makers behind our autumn mugs",
+                    "text_match": 0,
+                    "vector_distance": 0.6553
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "kintsugi",
+            "found": 1,
+            "hits": [
+                {
+                    "title": "Mending chipped ceramics with kintsugi",
+                    "text_match": 578730123365189665,
+                    "vector_distance": 0.4691
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "wedding list",
+            "found": 2,
+            "hits": [
+                {
+                    "title": "Wedding lists at Harbour & Co",
+                    "text_match": 1157451437081364513,
+                    "vector_distance": 0.3951
+                },
+                {
+                    "title": "Hosting a dinner for twelve",
+                    "text_match": 0,
+                    "vector_distance": 0.6764
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "pasta bowls",
+            "found": 4,
+            "hits": [
+                {
+                    "title": "Our new speckled pasta bowls",
+                    "text_match": 1157451471441102882,
+                    "vector_distance": 0.3449
+                },
+                {
+                    "title": "Hosting a dinner for twelve",
+                    "text_match": 0,
+                    "vector_distance": 0.6408
+                },
+                {
+                    "title": "Small presents for under thirty pounds",
+                    "text_match": 0,
+                    "vector_distance": 0.6632
+                },
+                {
+                    "title": "Wedding lists at Harbour & Co",
+                    "text_match": 0,
+                    "vector_distance": 0.6706
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "seconds sale",
+            "found": 2,
+            "hits": [
+                {
+                    "title": "The seconds and samples sale",
+                    "text_match": 1157451471172667425,
+                    "vector_distance": 0.3926
+                },
+                {
+                    "title": "Studio open day",
+                    "text_match": 0,
+                    "vector_distance": 0.6099
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "stonewashed linen",
+            "found": 9,
+            "hits": [
+                {
+                    "title": "Introducing the linen overshirt, in three colours",
+                    "text_match": 0
+                },
+                {
+                    "title": "Linen care guide",
+                    "text_match": 0
+                },
+                {
+                    "title": "How to care for stonewashed linen",
+                    "text_match": 1157451471441102882,
+                    "vector_distance": 0.2847
+                },
+                {
+                    "title": "Where our linen comes from",
+                    "text_match": 1155190875668613154,
+                    "vector_distance": 0.508
+                },
+                {
+                    "title": "Ironing linen, if you must",
+                    "text_match": 0,
+                    "vector_distance": 0.4332
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "dishwasher",
+            "found": 4,
+            "hits": [
+                {
+                    "title": "Is our stoneware dishwasher safe?",
+                    "text_match": 578730123365189666,
+                    "vector_distance": 0.5462
+                },
+                {
+                    "title": "About Harbour & Co",
+                    "text_match": 0,
+                    "vector_distance": 0.6572
+                },
+                {
+                    "title": "Caring for wooden boards and spoons",
+                    "text_match": 0,
+                    "vector_distance": 0.6666
+                },
+                {
+                    "title": "The spring collection",
+                    "text_match": 0,
+                    "vector_distance": 0.6861
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "stockist",
+            "found": 1,
+            "hits": [
+                {
+                    "title": "Becoming a stockist",
+                    "text_match": 578730123365189665,
+                    "vector_distance": 0.676
+                }
+            ]
+        },
+        {
+            "list": "succeeded",
+            "q": "tablecloth",
+            "found": 8,
+            "hits": [
+                {
+                    "title": "Getting red wine out of a linen tablecloth",
+                    "text_match": 578730123365189665,
+                    "vector_distance": 0.6689
+                },
+                {
+                    "title": "Introducing the linen overshirt, in three colours",
+                    "text_match": 0,
+                    "vector_distance": 0.5836
+                },
+                {
+                    "title": "How to set a table for long summer lunches",
+                    "text_match": 0,
+                    "vector_distance": 0.6067
+                },
+                {
+                    "title": "Wedding lists at Harbour & Co",
+                    "text_match": 0,
+                    "vector_distance": 0.6256
+                },
+                {
+                    "title": "Linen care guide",
+                    "text_match": 0,
+                    "vector_distance": 0.6717
+                }
+            ]
+        },
+        {
+            "list": "nonsense",
+            "q": "asdf qwerty",
+            "found": 0,
+            "hits": []
+        },
+        {
+            "list": "nonsense",
+            "q": "zxcvbnm",
+            "found": 0,
+            "hits": []
+        },
+        {
+            "list": "nonsense",
+            "q": "xkcd 927",
+            "found": 0,
+            "hits": []
+        },
+        {
+            "list": "nonsense",
+            "q": "quantum chromodynamics",
+            "found": 0,
+            "hits": []
+        },
+        {
+            "list": "nonsense",
+            "q": "football fixtures",
+            "found": 0,
+            "hits": []
+        },
+        {
+            "list": "nonsense",
+            "q": "car insurance quote",
+            "found": 0,
+            "hits": []
+        },
+        {
+            "list": "nonsense",
+            "q": "tax return deadline",
+            "found": 0,
+            "hits": []
+        }
+    ]
+}

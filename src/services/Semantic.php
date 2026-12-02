@@ -24,12 +24,19 @@ class Semantic extends Component
 {
     /**
      * The plugin's tuned distance threshold per built-in model, model name → distance (BR-12).
-     * A built-in model not listed here, and every provider model, has no default. Set from St
-     * Monica's replay (task 6.1); public because the real-model tests read it.
+     * A built-in model not listed here, and every provider model, has no default. Public because
+     * the real-model tests read it.
+     *
+     * Tuned on the craft5 replay (task 6.1, 2 Dec 2026: tests/_data/semantic/replay.json on 37
+     * documents, cosine distance). L12 at 0.7: every nonsense search finds nothing (the closest
+     * scored 0.714), and every meaning match judged useful but one stays (0.45 to 0.69; "directions"
+     * → the studio visit, 0.704, is lost). 0.8, the P1 probe's value, let off-topic searches through.
      *
      * @var array<string, float>
      */
-    public const THRESHOLDS = [];
+    public const THRESHOLDS = [
+        'ts/all-MiniLM-L12-v2' => 0.7,
+    ];
 
     /**
      * What every trial collection's name starts with, after the collection prefix (BR-8, TN-6).

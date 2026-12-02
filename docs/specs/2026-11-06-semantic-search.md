@@ -275,9 +275,10 @@ warnings, README); Sam approves at the 6.2 review, as for 1.2.
   shade and reading, never "quiet"), so AC-1 to AC-3 have a known answer.
 - **craft5 sandbox** (exists): the browser pass, as "Harbour & Co".
 - **craft5 replay set** (task 6.1): craft5's `content` collection (Harbour & Co news and landing
-  pages, 22 documents on 2 Dec 2026) and `tests/_data/semantic/replay.json`, 20 searches that find
-  nothing and 20 that succeed, taken from craft5's Insights where it has them and written for the
-  site's content otherwise.
+  pages: 13 documents live on 2 Dec 2026, 37 once `_store-screenshots/seed/replay-content.php`
+  added 24 journal entries, per TS-5 step 1) and `tests/_data/semantic/replay.json`, 20 searches
+  that find nothing, 20 that succeed and 7 nonsense ones, taken from craft5's Insights where it has
+  them ("candle") and written for the site's content otherwise.
 
 ### Scenarios
 
@@ -652,6 +653,26 @@ and 4 are independent and may run in either order.
       caught: hook attribute renamed, status line not printed.
 - [ ] **6.1 craft5 replay and thresholds** - `Semantic::THRESHOLDS`, `composer test:semantic`, `tests/integration/SemanticRealModelTest.php`, `tests/_data/semantic/replay.json`; craft5's `config/typesense-sync.php` gains `semantic` on `content` (`from` its text fields, `ts/all-MiniLM-L12-v2`)
       Rules: BR-12, BR-16 - Verify: TS-5, TS-2 (B5 #4)
+      *As built (2 Dec 2026), awaiting Sam's TS-5 verdict before the tick:* `THRESHOLDS` =
+      L12 → **0.7**. 13 documents could not separate a match from nonsense, so
+      `_store-screenshots/seed/replay-content.php` added 24 Harbour journal entries (37), worded
+      clear of "candle" and of words a typo away from it. Tuned from one run with no threshold
+      (`replay.php` records every hit's `text_match` and `vector_distance`): nonsense's nearest
+      meaning hits sit at 0.714 ("tax return deadline" → Delivery and returns) to 0.89; the
+      useful matches for failed searches at 0.45 to 0.69, and "directions" → Visiting the studio at
+      0.704, the one useful match 0.7 loses (0.71 keeps it with 0.004 to spare). 0.8 (P1's value)
+      let every nonsense search through. Result at 0.7: 14 of the 20 failed searches find
+      something (candle, jug and newsletter, which the site lacks, and pillowcases, directions and
+      sustainable still find nothing); every successful search keeps its first hit; all 7 nonsense
+      find nothing. Side by side: `tests/_data/semantic/replay-review.md` (before/after JSON
+      beside it). TS-2 on 30.0: `SemanticRealModelTest` (group `real-model`) on the new
+      `typesense-semantic` service (profile `semantic`, 1 GB, model volume, skip-mem-check);
+      `test:integration` skips the group, so `composer check` never runs it (B3). craft5:
+      `semantic` on `content` (from title, summary, keywords; no threshold declared, so the
+      plugin's applies), its Typesense gains `TYPESENSE_SKIP_MEM_CHECK=1` (the host-wide check
+      refused the model: the plugin said "The server does not have enough memory for this model"
+      and changed nothing), and `vendor/webdna/typesense-sync` points at this worktree.
+      **Sam's verdict (AC-7):** _pending_
 - [ ] **6.2 Release** - `README.md` (semantic section: models, memory, cost sentence, provider outage, insights note, BR-9 note if the fallback applies), `examples/config/semantic.php`, `CHANGELOG.md` 1.3.0, `docs/store-listing.md`; the craft5 browser pass of the utility line; Sam approves copy
       Rules: BR-16, BR-17, non-functional - Verify: B5 #1-#3, ExamplesTest, ReadmeTest
 
