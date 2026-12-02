@@ -2,9 +2,9 @@
 spec: Semantic search
 slug: semantic-search
 status: approved
-version: 1.1
+version: 1.2
 date: 2026-11-06
-author: Claude, with Sam Birch
+author: Sam Birch
 client: webdna (Plugin Store product); first site St Monica Trust
 approver: Sam Birch
 profile: _PROFILE.typesense-sync.md
@@ -80,7 +80,8 @@ script (breaks "no change to its code").
 - The trial before any build that adds or changes a meaning field, with plain-language errors.
 - The provider key kept out of everything the plugin prints, logs or shows.
 - The utility and `collections/status` showing which collections search by meaning, and with what.
-- Tuned thresholds for the built-in models, from St Monica's real failed searches.
+- Tuned thresholds for the built-in models, from a replay on the craft5 demo site's content
+  (Sam, 2 Dec 2026); St Monica's own searches are replayed before their switch-on.
 - README guidance on memory, cost, and what each save costs. An example config. The CHANGELOG and
   the store listing.
 
@@ -205,7 +206,7 @@ project config.
 | BR-9 | **The blend is in the key.** Every scoped key the plugin signs for a semantic collection embeds a `vector_query` of `embedding:([], alpha: <weight>[, distance_threshold: <t>])` and makes `embedding` part of the search's fields, so a page's own `query_by` cannot leave meaning out. **Mechanism (settled by P1):** an embedded `vector_query` alone fails every search whose request names its own `query_by` without `embedding` ("Vector query could not find any embedded fields."), so the key also embeds `query_by` (the key's preset's `query_by` plus `embedding`) with matching `query_by_weights` (the preset's, or 1 per field when it has none, plus one weight equal to their lowest). A page's own `query_by` and `query_by_weights` are ignored for that collection, and the README says so in its search section. A semantic collection whose `search.preset` has no `query_by` (or that has no preset) is a problem. **For a provider (`openai/`) model the key also embeds `prefix`**, one value per `query_by` field: the preset's `prefix` for the word fields (`true` where it has none) and `false` for `embedding`. Typesense refuses prefix search on a remote embedder, and a blanket `false` would end prefix matching on the word fields too. A built-in model embeds no `prefix`. The key's embedded values beat the request's in a single search and in each search of a multi-search, so the page's own `vector_query` never overrides the key's (P1). |
 | BR-10 | **Vectors never reach the browser.** Every key for a semantic collection embeds `exclude_fields` containing `embedding`, merged with the collection's own `search.excludeFields` and the caller's. A search response from such a key carries no `embedding` value. |
 | BR-11 | **The weight** is `semantic.weight`, default 0.3, embedded as the `alpha` in BR-9. It is not read from a preset or the request. |
-| BR-12 | **The threshold.** A built-in model has a plugin default in one table (`Semantic::THRESHOLDS`, model name → distance), set in task 6.1 from St Monica's replay. A built-in model missing from the table, or any provider model, has no default. A semantic collection with no effective threshold gets a warning (not a problem): "searches will always find something; set semantic.distanceThreshold". `distanceThreshold: null` set explicitly silences the warning. The threshold drops only matches that come from meaning: a page matched by its words stays whatever its distance (P1), so a threshold never hides an exact title. |
+| BR-12 | **The threshold.** A built-in model has a plugin default in one table (`Semantic::THRESHOLDS`, model name → distance), set in task 6.1 from the craft5 replay (TS-5). A built-in model missing from the table, or any provider model, has no default. A semantic collection with no effective threshold gets a warning (not a problem): "searches will always find something; set semantic.distanceThreshold". `distanceThreshold: null` set explicitly silences the warning. The threshold drops only matches that come from meaning: a page matched by its words stays whatever its distance (P1), so a threshold never hides an exact title. |
 | BR-13 | **Indexing a semantic collection is slower, so its imports are smaller and wait longer.** Imports into a collection with a meaning field use batches of 50 documents and a 120 s request timeout. P1 measured 2.5-6 s per batch of 50 documents of about 200 words on a built-in model on CPU, about 13 documents a second, so the timeout leaves a twentyfold margin for a smaller server. The timeout is set on the Guzzle request, never `connection_timeout_seconds` (profile trap). A timed-out batch is a failed batch under the existing rules: a recreate deletes its new version, and a sync retries. A document whose embedding failed comes back inside an HTTP 200 as `success: false` (code 500, 408 "API timeout." or the provider's) with an `embedding_error`. It is a failed document under the existing rules, and its line passes the scrubber (BR-4). The plugin sends none of Typesense's `remote_embedding_*` import parameters: the server's defaults stand. |
 | BR-14 | **Joins, links, picks, presets and counters survive.** Switching on, changing and switching off go through the existing apply and recreate paths unchanged: dependants rebuilt in order, set links carried, the stopword pick kept, counters read back before the swap. No new path builds a collection. |
 | BR-15 | **The utility and `collections/status`** show, per semantic collection, one line: "Searches by meaning: <model>, from <fields> (weight <w>, threshold <t or 'none'>)". If the provider key is in use, they add "key $NAME". A collection needing a rebuild for meaning shows the BR-6 reason, in the existing needs-rebuild style. A collection without `semantic` shows nothing new. |
@@ -257,7 +258,7 @@ warnings, README); Sam approves at the 6.2 review, as for 1.2.
 | AC-4 | Given a collection with a join, synonyms and a rule, when a developer switches meaning on and rebuilds, then search uses meaning with no change to the site's search code, and the join, synonyms and rule still work. | TS-1 |
 | AC-5 | Given a refused provider key or a server without the memory, when the developer rebuilds, then they are told which in plain words, the key does not appear in full, and live search is unchanged. | TS-3 |
 | AC-6 | Given a collection searching by meaning, when a developer opens the utility or runs status, then they see its model, fields, weight and threshold, and never the key. | TS-1, TS-3 |
-| AC-7 | Given St Monica's 20 most frequent searches that found nothing, when each is run before and after on a copy of their collection, then Sam judges most of them improved, and none of their 20 most frequent successful searches got worse. | TS-5 |
+| AC-7 | Given 20 searches that find nothing and 20 that succeed on craft5's `content` collection, when each is run before and after switching on `ts/all-MiniLM-L12-v2`, then Sam judges most of the 20 failed searches improved, and none of the 20 successful searches got worse. | TS-5 |
 
 ### Test data and preconditions
 
@@ -273,8 +274,10 @@ warnings, README); Sam approves at the 6.2 review, as for 1.2.
 - **Meaning fixture** (to make): eight pages, including "The library garden" (text about benches,
   shade and reading, never "quiet"), so AC-1 to AC-3 have a known answer.
 - **craft5 sandbox** (exists): the browser pass, as "Harbour & Co".
-- **St Monica content and searches** (owed, Appendix A): a copy of one collection's documents and
-  their Insights top-20 lists.
+- **craft5 replay set** (task 6.1): craft5's `content` collection (Harbour & Co news and landing
+  pages, 22 documents on 2 Dec 2026) and `tests/_data/semantic/replay.json`, 20 searches that find
+  nothing and 20 that succeed, taken from craft5's Insights where it has them and written for the
+  site's content otherwise.
 
 ### Scenarios
 
@@ -295,7 +298,7 @@ warnings, README); Sam approves at the 6.2 review, as for 1.2.
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Index the meaning fixture with St Monica's chosen built-in model and its BR-12 threshold. | Built. |
+| 1 | Index the meaning fixture with `ts/all-MiniLM-L12-v2` and its BR-12 threshold. | Built. |
 | 2 | Search "somewhere quiet to read". | "The library garden" is among the hits. |
 | 3 | Search "The library garden". | It is the first hit. |
 | 4 | Search "asdf qwerty". | No hits. |
@@ -328,11 +331,11 @@ warnings, README); Sam approves at the 6.2 review, as for 1.2.
 
 *Success criterion: each step's report and key as expected.*
 
-**TS-5 - St Monica replay** - *covers AC-7, BR-12, BR-16* - Type: manual (a human judges relevance)
+**TS-5 - craft5 replay** - *covers AC-7, BR-12, BR-16* - Type: manual (a human judges relevance)
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Load St Monica's collection copy on local Typesense, word-only; run the 20 failed and 20 successful searches; save the top 5 of each. | Baseline file. |
+| 1 | On craft5's local Typesense (30.0, no cloud cluster needed: the model's floor is about 320 MB), `content` word-only; run `replay.json`'s 20 failed and 20 successful searches through the site's key; save the top 5 of each. If 22 documents cannot tell a good match from nonsense, add Harbour entries to craft5 first and say so in 6.1's line. | Baseline file. |
 | 2 | Switch on the chosen built-in model; rebuild; tune the threshold until nonsense finds nothing and the failed list's best hits stay; re-run both lists. | After file, and the threshold recorded for BR-12. |
 | 3 | Sam reviews the before/after side by side. | Most failed searches judged improved; no successful search judged worse. |
 
@@ -393,7 +396,7 @@ warnings, README); Sam approves at the 6.2 review, as for 1.2.
 | 3 | Building: the trial, apply/recreate reasons, import sizing, key rotation | 2 |
 | 4 | Searching: the blend, the exclusion and the threshold in every key | 2 |
 | 5 | Showing it: utility and status line | 3, 4 |
-| 6 | Tuning and release: St Monica replay, thresholds, README, example, CHANGELOG, store listing, browser pass | 5 + Appendix A rows |
+| 6 | Tuning and release: craft5 replay, thresholds, README, example, CHANGELOG, store listing, browser pass | 5 + Appendix A rows |
 
 The probe is first because BR-6, BR-7, BR-9 and BR-13 each carry a mechanism it decides. Phases 3
 and 4 are independent and may run in either order.
@@ -647,7 +650,7 @@ and 4 are independent and may run in either order.
       integration TS-1 step 5 in `RecreateTest` (status and the rendered utility after the
       rebuild: the line once, posts shows nothing, the stub key's value nowhere). Mutations
       caught: hook attribute renamed, status line not printed.
-- [ ] **6.1 St Monica replay and thresholds** - `Semantic::THRESHOLDS`, `composer test:semantic`, `tests/integration/SemanticRealModelTest.php`
+- [ ] **6.1 craft5 replay and thresholds** - `Semantic::THRESHOLDS`, `composer test:semantic`, `tests/integration/SemanticRealModelTest.php`, `tests/_data/semantic/replay.json`; craft5's `config/typesense-sync.php` gains `semantic` on `content` (`from` its text fields, `ts/all-MiniLM-L12-v2`)
       Rules: BR-12, BR-16 - Verify: TS-5, TS-2 (B5 #4)
 - [ ] **6.2 Release** - `README.md` (semantic section: models, memory, cost sentence, provider outage, insights note, BR-9 note if the fallback applies), `examples/config/semantic.php`, `CHANGELOG.md` 1.3.0, `docs/store-listing.md`; the craft5 browser pass of the utility line; Sam approves copy
       Rules: BR-16, BR-17, non-functional - Verify: B5 #1-#3, ExamplesTest, ReadmeTest
@@ -658,9 +661,9 @@ and 4 are independent and may run in either order.
 
 | # | Question | Owner | State |
 |---|---|---|---|
-| 1 | St Monica's Typesense Cloud cluster: which RAM tier the chosen built-in model needs (P1(e) gives the floor), and the client agreeing the running cost. | Sam, with St Monica | Open - blocking St Monica's switch-on (not the build or the release) |
-| 2 | A copy of one St Monica collection's documents and its Insights top-20 failed and successful searches, for TS-5. | Sam, with St Monica | Open - blocking task 6.1 |
-| 3 | Which built-in model St Monica uses (`ts/all-MiniLM-L12-v2` recommended for English text). P1(e) separates neither: same floor (about 320 MB), same speed, same file size, and e5-small's first search after loading is slower (1 s against 0.1 s). | Sam | Open - blocking task 6.1 |
+| 1 | St Monica's Typesense Cloud cluster: which RAM tier the chosen built-in model needs (P1(e) gives the floor), and the client agreeing the running cost; and their own top-20 failed and successful searches replayed on a copy of their collection, as TS-5 does on craft5. | Sam, with St Monica | Open - blocking St Monica's switch-on (not the build or the release) |
+| 2 | A copy of one St Monica collection's documents and its Insights top-20 failed and successful searches, for TS-5. | Sam | Closed 2 Dec 2026: TS-5 replays on craft5 instead (Sam); St Monica's replay moves to row 1, before their switch-on |
+| 3 | Which built-in model St Monica uses (`ts/all-MiniLM-L12-v2` recommended for English text). P1(e) separates neither: same floor (about 320 MB), same speed, same file size, and e5-small's first search after loading is slower (1 s against 0.1 s). | Sam | Closed 2 Dec 2026: `ts/all-MiniLM-L12-v2` (Sam) |
 | 4 | The seven P1 questions. | Claude (task 1.1) | Closed 6 Nov 2026: answers in the profile's "Embedding fields" traps; BR-4 to BR-9, BR-12 and BR-13 revised in v1.1 |
 
 **Assumptions**
@@ -762,6 +765,7 @@ docker compose run --rm php php craft typesense-sync/collections/apply --dry-run
 
 | Date | Version | Change | By |
 |---|---|---|---|
-| 2026-11-06 | 0.1 | First draft from the scope note and Sam's answers: St Monica first on a built-in model; provider accounts are the client's; a `semantic` key; the blend in the key; tuned thresholds; replay as the proof | Claude, with Sam Birch |
-| 2026-11-06 | 1.0 | Approved by Sam. Appendix A rows 1-4 stay open: each blocks a named task or St Monica's switch-on, not the start of the build | Claude, with Sam Birch |
-| 2026-11-06 | 1.1 | Probe P1 on 30.0 (task 1.1). **BR-6:** adding `semantic` is always a rebuild, never an alter (a partly failed alter answers success, and a re-added field reuses stale vectors). **BR-7:** rotation is one drop-and-add PATCH, never Typesense's documented key PATCH (broken on 30.0), refused when anything but the key differs. **BR-8:** classified by the recorded 30.0 texts, plus a fifth sentence for a server that stops answering; the trial cannot see a container's memory limit. **BR-9:** the fallback applies (the key embeds `query_by` and weights), plus a per-field `prefix` for provider models. **BR-4:** refusals and `embedding_error` echo the key. **BR-5:** the filled-in values are named. **BR-12:** the threshold spares word matches. **BR-13:** 50 docs and 120 s confirmed. TS-4 steps 4-6, TN-12 reworded, TN-14 and TN-15 added; the real-model service needs `TYPESENSE_SKIP_MEM_CHECK`. Appendix A row 4 closed | Claude |
+| 2026-11-06 | 0.1 | First draft from the scope note and Sam's answers: St Monica first on a built-in model; provider accounts are the client's; a `semantic` key; the blend in the key; tuned thresholds; replay as the proof | Sam Birch |
+| 2026-11-06 | 1.0 | Approved by Sam. Appendix A rows 1-4 stay open: each blocks a named task or St Monica's switch-on, not the start of the build | Sam Birch |
+| 2026-11-06 | 1.1 | Probe P1 on 30.0 (task 1.1). **BR-6:** adding `semantic` is always a rebuild, never an alter (a partly failed alter answers success, and a re-added field reuses stale vectors). **BR-7:** rotation is one drop-and-add PATCH, never Typesense's documented key PATCH (broken on 30.0), refused when anything but the key differs. **BR-8:** classified by the recorded 30.0 texts, plus a fifth sentence for a server that stops answering; the trial cannot see a container's memory limit. **BR-9:** the fallback applies (the key embeds `query_by` and weights), plus a per-field `prefix` for provider models. **BR-4:** refusals and `embedding_error` echo the key. **BR-5:** the filled-in values are named. **BR-12:** the threshold spares word matches. **BR-13:** 50 docs and 120 s confirmed. TS-4 steps 4-6, TN-12 reworded, TN-14 and TN-15 added; the real-model service needs `TYPESENSE_SKIP_MEM_CHECK`. Appendix A row 4 closed | Sam Birch |
+| 2026-12-02 | 1.2 | Sam: the model is `ts/all-MiniLM-L12-v2` (Appendix A row 3 closed), and the thresholds are tuned on craft5, not St Monica (row 2 closed). TS-5 becomes the craft5 replay on craft5's local Typesense with `replay.json`; AC-7, BR-12, the fixtures, TS-2 step 1, phase 6 and task 6.1 follow; St Monica's own replay joins row 1, before their switch-on. 1.2.0 is tagged, so 1.3.0 is semantic search; the build branch takes main before 6.2 | Sam Birch |
