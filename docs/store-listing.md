@@ -121,9 +121,10 @@ Requires Typesense 30.0 or later, self-hosted or Typesense Cloud.
    searches all read *New*.)
 9. The Stopwords screen: the shared-server notice, `common_en` and one site set in the table, and
    the Collections picks below with one collection on `common_en`.
-10. Utilities → Typesense Sync with one collection searching by meaning (its *Searches by meaning*
-    line under the alias, a provider model showing `key $NAME`) and one word-only collection beside
-    it. Shot in craft5 as part of the 6.2 browser pass.
+10. Utilities → Typesense Sync, the `content` row searching by meaning: its *Searches by meaning*
+    line under the alias (`ts/all-MiniLM-L12-v2`, from title, summary, keywords, weight 0.3,
+    threshold 0.7), 37 documents, up to date. A provider model's `key $NAME` is not shown: a provider
+    row cannot be built on craft5 without a real account, so it would read out of date.
 
 ## Before submitting
 
@@ -141,5 +142,6 @@ Requires Typesense 30.0 or later, self-hosted or Typesense Cloud.
   `09-stopwords.png`; `node shots/shoot.mjs typesense-sync:08-insights` retakes one)
 - [ ] `1.2.0` tagged with a matching `CHANGELOG.md` heading
 - [ ] 1.3.0: the meaning paragraph and keywords reviewed (semantic search spec 6.2)
-- [ ] 1.3.0: screenshot 10 taken
+- [x] 1.3.0: screenshot 10 taken (2 Dec, `_store-screenshots/shots/out/typesense-sync/10-semantic-line.png`;
+  `node shots/shoot.mjs typesense-sync:10-semantic-line` retakes it, with `TYPESENSE_DEMO_PROVIDER` unset)
 - [ ] `1.3.0` tagged, with the CHANGELOG's "Unreleased" replaced by the date
