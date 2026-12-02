@@ -651,9 +651,9 @@ and 4 are independent and may run in either order.
       integration TS-1 step 5 in `RecreateTest` (status and the rendered utility after the
       rebuild: the line once, posts shows nothing, the stub key's value nowhere). Mutations
       caught: hook attribute renamed, status line not printed.
-- [ ] **6.1 craft5 replay and thresholds** - `Semantic::THRESHOLDS`, `composer test:semantic`, `tests/integration/SemanticRealModelTest.php`, `tests/_data/semantic/replay.json`; craft5's `config/typesense-sync.php` gains `semantic` on `content` (`from` its text fields, `ts/all-MiniLM-L12-v2`)
+- [x] **6.1 craft5 replay and thresholds** - `Semantic::THRESHOLDS`, `composer test:semantic`, `tests/integration/SemanticRealModelTest.php`, `tests/_data/semantic/replay.json`; craft5's `config/typesense-sync.php` gains `semantic` on `content` (`from` its text fields, `ts/all-MiniLM-L12-v2`)
       Rules: BR-12, BR-16 - Verify: TS-5, TS-2 (B5 #4)
-      *As built (2 Dec 2026), awaiting Sam's TS-5 verdict before the tick:* `THRESHOLDS` =
+      *As built (2 Dec 2026):* `THRESHOLDS` =
       L12 → **0.7**. 13 documents could not separate a match from nonsense, so
       `_store-screenshots/seed/replay-content.php` added 24 Harbour journal entries (37), worded
       clear of "candle" and of words a typo away from it. Tuned from one run with no threshold
@@ -672,7 +672,7 @@ and 4 are independent and may run in either order.
       plugin's applies), its Typesense gains `TYPESENSE_SKIP_MEM_CHECK=1` (the host-wide check
       refused the model: the plugin said "The server does not have enough memory for this model"
       and changed nothing), and `vendor/webdna/typesense-sync` points at this worktree.
-      **Sam's verdict (AC-7):** _pending_
+      **Sam's verdict (AC-7), 2 Dec 2026:** approved at 0.7.
 - [ ] **6.2 Release** - `README.md` (semantic section: models, memory, cost sentence, provider outage, insights note, BR-9 note if the fallback applies), `examples/config/semantic.php`, `CHANGELOG.md` 1.3.0, `docs/store-listing.md`; the craft5 browser pass of the utility line; Sam approves copy
       Rules: BR-16, BR-17, non-functional - Verify: B5 #1-#3, ExamplesTest, ReadmeTest
 
