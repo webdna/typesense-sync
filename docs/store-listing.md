@@ -144,4 +144,4 @@ Requires Typesense 30.0 or later, self-hosted or Typesense Cloud.
 - [x] 1.3.0: the meaning paragraph and keywords reviewed (Sam, 2 Dec; semantic search spec 6.2)
 - [x] 1.3.0: screenshot 10 taken (2 Dec, `_store-screenshots/shots/out/typesense-sync/10-semantic-line.png`;
   `node shots/shoot.mjs typesense-sync:10-semantic-line` retakes it, with `TYPESENSE_DEMO_PROVIDER` unset)
-- [ ] `1.3.0` tagged, with the CHANGELOG's "Unreleased" replaced by the date
+- [x] `1.3.0` tagged, with the CHANGELOG's "Unreleased" replaced by the date (8 Dec 2026)

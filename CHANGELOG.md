@@ -1,6 +1,6 @@
 # Release Notes for Typesense Sync
 
-## 1.3.0 - Unreleased
+## 1.3.0 - 2026-12-08
 
 ### Added
 - Search by meaning: a `semantic` key on a collection names the text fields its meaning is read from and a model, either built in to the Typesense server (`ts/<name>`) or a provider's (`openai/<name>`, OpenAI or any OpenAI-compatible address). Typesense works out each page's meaning as it is indexed, into a field named `embedding` that is never returned to the browser. A collection without `semantic` is unchanged.
