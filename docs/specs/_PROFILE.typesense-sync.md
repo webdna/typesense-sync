@@ -46,7 +46,12 @@ docker compose up -d typesense-semantic && docker compose run --rm php composer 
 
 `composer check` never installs Commerce; `test:commerce` (`tests/commerce/run.sh`) installs it
 into `vendor-commerce/` from a generated `composer.commerce.json`, so the main install proves the
-plugin works without it (BR-5). Run the Commerce leg on both PHP versions too.
+plugin works without it (BR-5). Run the Commerce leg on both PHP versions too. It has no lock file
+(`composer update` every run), so it takes the newest Craft, Commerce and PHPStan while `vendor/`
+stays on `composer.lock`: a Commerce-leg PHPStan error with no code change is a newer PHPStan
+(8 Dec 2026: 2.4.0 flagged `?? [null, null]` pairs as always non-null in `Analytics`; fixed in
+code). Run one suite at a time: on 8 Dec a B5 run's Commerce and real-model legs exited 125 (a
+docker error, no test ran) while another `docker compose run` was going.
 
 `validate` needs `--no-plugins`: with plugins loaded, `craftcms/plugin-installer` throws
 "$from (./vendor/craftcms) and $to (/app) must be absolute paths". On PHP 8.4, `composer cs` prints

@@ -752,13 +752,44 @@ working conventions apply: commit, never push. Work only in the worktree
 
 ## B4. Definition of done
 
-- [ ] Every AC in §7 passes (AC-7 by Sam's recorded judgement)
-- [ ] Every BR in §5 is enforced, not merely intended
-- [ ] TN-1 to TN-15 behave as specified
-- [ ] The regression checks pass
-- [ ] The test hooks in §7 exist
-- [ ] B5 runs clean on PHP 8.2 and 8.4, the Commerce leg included
-- [ ] Appendix A rows 2-3 closed (row 4 closed 6 Nov; row 1 may stay open: it blocks St Monica, not the release)
+- [x] Every AC in §7 passes (AC-7 by Sam's recorded judgement)
+- [x] Every BR in §5 is enforced, not merely intended
+- [x] TN-1 to TN-15 behave as specified
+- [x] The regression checks pass
+- [x] The test hooks in §7 exist
+- [x] B5 runs clean on PHP 8.2 and 8.4, the Commerce leg included
+- [x] Appendix A rows 2-3 closed (row 4 closed 6 Nov; row 1 may stay open: it blocks St Monica, not the release)
+
+*Release check (8 Dec 2026), on `feature/1.3.0-semantic-search` from `f4f6cca`, before Sam
+fast-forwards main, pushes and the 1.3.0 tag goes up:* each AC, BR, TN, regression row and hook
+was traced to the test or recorded manual check that proves it. AC-1 to AC-3 and TS-2 are
+`SemanticRealModelTest` (B5 #4); AC-4 to AC-6, TS-1, TS-3 and TS-4 are `RecreateTest`,
+`UtilityTest`, `ConsoleTest` and the unit services; AC-7 and TS-5 are Sam's verdict in 6.1; BR-16
+and BR-17's README sentences are 6.2's README check. BR-4's "event the plugin fires for display"
+holds trivially: the plugin fires none. TN-1's refusal is the config-problem refusal every
+`semantic` problem goes through (`SettingsTest::testSemanticProblemsAreConfigProblems`). The
+trial's sentences are Craft translation keys whose key is the English text, so asserting the
+wording asserts the key. **Closed in this check:**
+**TN-10 had no test** (the stub's `down` switch was unused):
+`RecreateTest::testAProviderDownAtSearchTimeFailsOnlyThatCollectionsSearch` now shows that a
+blended search fails with Typesense's error while the provider is down and a word-only collection
+still answers. **AC-4's rule:** TS-1 now also asserts that the rule (curation) set stays linked
+through the rebuild, beside the synonym set. **Two intermittent RecreateTest failures** (PHP 8.2:
+a timed-out batch swapped in; the passing trial saw 0 provider calls): both tests embedded fixed
+titles, against the profile's "provider calls on 30.0 are not a fixed count" trap, so a warm
+server cache could answer for the stub. They and `testASlowEmbedderIsWaitedFor` now use titles the
+server has never embedded, and the trial counts its document's call by text rather than all calls
+(3 consecutive runs green). This is likely the unidentified 8.2 failure of 2 Dec. **Commerce leg
+PHPStan** failed with no code change: its unlocked install took PHPStan 2.4.0, which flags
+`Analytics`'s `[$rule, $payload] = ... ?? [null, null]` null checks as always false. Rewritten to
+check the looked-up pair once, same behaviour (profile note added).
+**B5 #1** on PHP 8.2 and 8.4: ECS "No errors found", PHPStan "[OK] No errors", unit
+`OK (408 tests, 1873 assertions)`, integration `OK (247 tests, 3662 assertions)`; Commerce leg on
+both, PHPStan clean and `OK (7 tests, 77 assertions)`. **B5 #2** no output. **B5 #3**
+"./composer.json is valid". **B5 #4** `OK (1 test, 10 assertions)`. **B5 #5** has no `craft`
+executable in the test harness, so it ran on craft5: `collections/apply --dry-run` with `people`
+declaring a provider and a dummy key printed the key 0 times, masked as `••••` and its last four.
+The manual browser row is 6.2's craft5 pass (2 Dec); nothing it covers has changed since.
 
 ## B5. Verification
 

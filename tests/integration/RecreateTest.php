@@ -16,6 +16,7 @@ use craft\models\Section_SiteSettings;
 use craft\web\View;
 use RuntimeException;
 use Typesense\Client as TypesenseClient;
+use Typesense\Exceptions\TypesenseClientError;
 use webdna\typesensesync\console\Controller;
 use webdna\typesensesync\errors\SyncException;
 use webdna\typesensesync\events\IndexDocumentEvent;
@@ -115,6 +116,8 @@ class RecreateTest extends Unit
         $this->assertSame('Ada', $this->joinedAuthor(), 'step 1: the join works');
         $sets = $this->admin->collections[$this->prefix . 'people_1']->retrieve()['synonym_sets'] ?? null;
         $this->assertNotEmpty($sets, 'the collection links its own synonym set');
+        $rules = $this->admin->collections[$this->prefix . 'people_1']->retrieve()['curation_sets'] ?? null;
+        $this->assertNotEmpty($rules, 'and its own rule set (AC-4)');
 
         // Step 2: switched on, it is a rebuild, and a dry run alters nothing.
         $this->useSettings($this->settings($counted + ['semantic' => self::STUB_SEMANTIC]));
@@ -135,6 +138,7 @@ class RecreateTest extends Unit
         $this->assertSame('Ada', $this->joinedAuthor(), 'the join still resolves');
         $this->assertNotNull($this->embeddingField('people_2'));
         $this->assertSame($sets, $this->admin->collections[$this->prefix . 'people_2']->retrieve()['synonym_sets'] ?? null, 'sets still linked');
+        $this->assertSame($rules, $this->admin->collections[$this->prefix . 'people_2']->retrieve()['curation_sets'] ?? null, 'the rule set still linked (AC-4)');
 
         $stored = $this->admin->collections[$this->prefix . 'people_2']->documents[(string)$author->id]->retrieve();
         $this->assertSame(5, $stored['popularity'] ?? null, 'the counter survives (TN-11)');
@@ -266,6 +270,36 @@ class RecreateTest extends Unit
     }
 
     /**
+     * TN-10 (BR-17): with the provider down at search time, a search of the collection searched by
+     * meaning fails with Typesense's error, and a word-only collection on the same server still
+     * answers. Random queries, so the server's embedding cache cannot answer for the provider.
+     */
+    public function testAProviderDownAtSearchTimeFailsOnlyThatCollectionsSearch(): void
+    {
+        $this->useRealSearchKey(self::WORD_PRESET);
+        $this->plugin->collections->apply('people');
+        $this->plugin->presets->apply('people');
+        JoiningFormatter::$authorId = (string)$this->indexedEntry('people', $this->unseen('Ada'))->id;
+        $post = $this->unseen('Engines');
+        $this->indexedEntry('posts', $post);
+        $this->useSettings($this->settings(['semantic' => self::STUB_SEMANTIC] + self::WORD_PRESET));
+        $this->plugin->collections->recreate('people');
+
+        $this->assertSame(1, $this->searchWithKey('people', ['q' => bin2hex(random_bytes(6)), 'query_by' => 'title'])['found'], 'meaning answers while the provider is up');
+
+        $this->stubConfig(['down' => true]);
+
+        try {
+            $this->searchWithKey('people', ['q' => bin2hex(random_bytes(6)), 'query_by' => 'title']);
+            $this->fail('a search needing the provider answered while it was down');
+        } catch (TypesenseClientError $e) {
+            $this->assertNotSame('', $e->getMessage(), 'Typesense says why');
+        }
+
+        $this->assertSame(1, $this->searchWithKey('posts', ['q' => $post, 'query_by' => 'title'])['found'], 'the word-only collection is unaffected');
+    }
+
+    /**
      * TS-4 steps 4-6 (BR-7): a rotated key is one drop-and-add PATCH the server checks with one
      * call and no re-embedding, and the next write and the next meaning search use it; a refused
      * key keeps the old one and search working; a changed `from` refuses the rotation unsent.
@@ -374,7 +408,7 @@ class RecreateTest extends Unit
     public function testASlowEmbedderIsWaitedFor(): void
     {
         foreach (['Ada', 'Grace', 'Edsger'] as $title) {
-            $this->indexedEntry('people', $title);
+            $this->indexedEntry('people', $this->unseen($title));
         }
 
         // A 2 s request timeout the 3 s embedder would fail, were imports not given longer.
@@ -393,8 +427,8 @@ class RecreateTest extends Unit
      */
     public function testATimedOutBatchFailsTheBuildAndItsVersionIsDeleted(): void
     {
-        $this->indexedEntry('people', 'Ada');
-        $this->indexedEntry('people', 'Grace');
+        $this->indexedEntry('people', $this->unseen('Ada'));
+        $this->indexedEntry('people', $this->unseen('Grace'));
         $this->plugin->client->importTimeout = 3;
         $this->useSettings($this->settings(['semantic' => self::STUB_SEMANTIC], ['timeout' => 1, 'batchSize' => 1]));
 
@@ -623,12 +657,14 @@ class RecreateTest extends Unit
 
     /**
      * TN-6 and the passing trial: a fresh name each run, a leftover from a killed run never reused
-     * or touched, one validation call and one embedded document, and nothing of its own left.
+     * or touched, one embedded document, and nothing of its own left. The server's own key check
+     * (it embeds "typesense") may be served from its cache, so only the document's call is counted.
      */
     public function testAPassingTrialEmbedsOneDocumentAndLeavesNothingOfItsOwn(): void
     {
-        $this->indexedEntry('people', 'Ada');
-        $this->indexedEntry('people', 'Grace');
+        $titles = [$this->unseen('Ada'), $this->unseen('Grace')];
+        $this->indexedEntry('people', $titles[0]);
+        $this->indexedEntry('people', $titles[1]);
         $leftover = $this->prefix . Semantic::TRIAL_NAME . 'killedrun';
         $this->admin->collections->create(['name' => $leftover, 'fields' => [['name' => 'title', 'type' => 'string']]]);
         $this->useSettings($this->settings(['semantic' => [
@@ -639,8 +675,11 @@ class RecreateTest extends Unit
         $this->plugin->semantic->trial('people');
 
         $calls = json_decode($this->stub('GET', '/_stub/calls'), true)['calls'];
-        $this->assertCount(2, $calls, 'the server checks the field once, then embeds the one document: ' . json_encode($calls));
-        $this->assertSame([1, 1], array_column($calls, 'n'));
+        // Typesense joins the `from` fields with a space after each, so a title arrives as "<title> ".
+        $documents = array_values(array_filter($calls, static fn(array $call) => in_array(trim((string)$call['first']), $titles, true)));
+        $this->assertCount(1, $documents, 'the trial embeds one document: ' . json_encode($calls));
+        $this->assertSame(1, $documents[0]['n'], 'and only that one');
+        $this->assertSame([], array_values(array_filter($calls, static fn(array $call) => !in_array(trim((string)$call['first']), ['typesense', ...$titles], true))), 'nothing else is sent but the key check');
         $this->assertSame([$leftover], $this->trials(), 'the leftover is neither reused nor deleted');
         $this->assertSame(2, $this->search('people')['found'], 'the live collection is untouched');
     }
@@ -940,6 +979,16 @@ class RecreateTest extends Unit
         $this->assertTrue(Craft::$app->getEntries()->saveSection($section), implode(' ', $section->getFirstErrors()));
 
         return $section;
+    }
+
+    /**
+     * A title the server has never embedded. Typesense 30.0 caches remote embeddings by text across
+     * the server, so a fixed title an earlier test or run embedded may never reach the stub (see the
+     * profile's "Provider calls on 30.0 are not a fixed count").
+     */
+    private function unseen(string $name): string
+    {
+        return $name . ' ' . bin2hex(random_bytes(4));
     }
 
     /**

@@ -360,12 +360,13 @@ class Analytics extends Component
      */
     public function report(string $handle, int $limit = 20): array
     {
-        [$rule, $payload] = $this->payloads()[$handle] ?? [null, null];
+        $declared = $this->payloads()[$handle] ?? null;
 
-        if ($rule === null || $payload === null || $rule->isCounter()) {
+        if ($declared === null || $declared[0]->isCounter()) {
             throw new SyncException(Craft::t('typesense-sync', 'No query rule "{rule}" is declared.', ['rule' => $handle]));
         }
 
+        $payload = $declared[1];
         $destination = $payload['params']['destination_collection'];
         $ignored = $this->settings()->getIgnoredQueries();
 
@@ -404,12 +405,13 @@ class Analytics extends Component
      */
     public function topCounted(string $handle, int $limit = 20): array
     {
-        [$rule, $payload] = $this->payloads()[$handle] ?? [null, null];
+        $declared = $this->payloads()[$handle] ?? null;
 
-        if ($rule === null || $payload === null || !$rule->isCounter()) {
+        if ($declared === null || !$declared[0]->isCounter()) {
             throw new SyncException(Craft::t('typesense-sync', 'No counter rule "{rule}" is declared.', ['rule' => $handle]));
         }
 
+        [$rule, $payload] = $declared;
         $field = $rule->counterField;
 
         try {
@@ -443,11 +445,13 @@ class Analytics extends Component
      */
     public function viewCounts(string $handle, array $ids): ?array
     {
-        [$rule, $payload] = $this->payloads()[$handle] ?? [null, null];
+        $declared = $this->payloads()[$handle] ?? null;
 
-        if ($rule === null || $payload === null || !$rule->isCounter()) {
+        if ($declared === null || !$declared[0]->isCounter()) {
             return null;
         }
+
+        [$rule, $payload] = $declared;
 
         $ids = array_values(array_unique(array_map('strval', $ids)));
 
